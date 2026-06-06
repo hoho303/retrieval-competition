@@ -1,0 +1,119 @@
+from dataset import Dataset
+import argparse
+from services.retrieve import LegalRetriever
+from typing import Any
+from datastore.models import Query, QueryResult
+from services.datastore import LegalDataStore
+from services.embedding_model import bge_m3_model
+import asyncio
+from loguru import logger
+from schemas import RetrievalResult
+from pathlib import Path
+from schemas import LawDocumentPayloadFilter
+from dotenv import load_dotenv
+import time
+from datastore.models.date import RangeDate
+from datastore.utils import to_unix_timestamp
+from datetime import datetime, timedelta
+from services.query import LegalQuery
+import json
+
+load_dotenv()
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset_path", type=str, default="dataset/test_input.jsonl")
+    parser.add_argument("--output_dir", type=str, default="results")
+    parser.add_argument("--collection_name", type=str, default="full_law_document")
+    parser.add_argument("--top_k", type=int, default=5)
+    parser.add_argument("--batch_size", type=int, default=10)
+    parser.add_argument("--debug", action="store_true", default=False)
+    return parser.parse_args()
+
+def _make_filter() -> LawDocumentPayloadFilter:
+    return LawDocumentPayloadFilter(
+        authority_level="NATIONAL",
+        expired_range=RangeDate(
+            start_date=to_unix_timestamp(datetime.now()),
+            end_date=to_unix_timestamp(datetime.now() + timedelta(days=356))
+        )
+    )
+
+def _parse_retrieval_result(
+    data: list[dict], 
+    query_results: list[QueryResult], 
+    debug: bool = False
+    ) -> list[RetrievalResult]:
+    results = []
+    for item, query_result in zip(data, query_results, strict=False):
+        retrieved_doc_ids = []
+        scores = []
+        for doc in query_result.results:
+            metadata = doc.payload.metadata
+            legal_ground = metadata.legal_ground.code
+            retrieved_doc_ids.append(legal_ground)
+            scores.append(doc.score)
+        results.append(RetrievalResult(
+            query_id=item["id"],
+            retrieved_doc_ids=retrieved_doc_ids,
+            scores=scores,
+            debug_results=query_result if debug else None
+        ))
+    return results
+        
+
+def save_results(results: list[RetrievalResult], output_dir: str, debug: bool = False):
+    # 1. Convert the directory string to a Path object (e.g., "results")
+    base_dir = Path(output_dir)
+    
+    # 2. Create the directory if it doesn't exist yet
+    base_dir.mkdir(parents=True, exist_ok=True)
+    
+    # 3. Combine the directory with the filename
+    file_path = base_dir / "predictions.jsonl"
+
+    # 3. Write to the file
+    with open(file_path, "w", encoding="utf-8") as f:
+        for result in results:
+            result_dict = result.model_dump()
+            if not debug:
+                del result_dict["debug_results"]
+            f.write(json.dumps(result_dict, ensure_ascii=False) + "\n")
+
+async def retrieve_legal_docs(
+    retriever: LegalRetriever, 
+    data: list[dict], 
+    top_k: int = 5,
+    debug: bool = False
+    ) -> list[Any]:
+
+    filter = _make_filter()
+    queries = [await LegalQuery().query(query=item["input"], top_k=top_k, filter=filter) for item in data]
+
+    query_results = await retriever.retrieve_batch(queries)
+    
+    results = _parse_retrieval_result(data, query_results, debug)
+    return results
+
+async def main():
+    args = parse_args()
+    dataset = Dataset(args.dataset_path)
+
+    logger.info(f"Loading data from {args.dataset_path}")
+    # {"id": "1", "input": "What is the capital of France?"}
+    data = dataset.load_data()
+    retriever = LegalRetriever(LegalDataStore(args.collection_name), bge_m3_model)
+    
+    start_time = time.perf_counter()
+    logger.info(f"Retrieving legal docs for {len(data)} queries with top_k={args.top_k}")
+    results = await retrieve_legal_docs(retriever, data, args.top_k, args.debug)
+    end_time = time.perf_counter()
+    logger.info(f"Retrieved {len(results)} legal docs in {end_time - start_time} seconds")
+
+    logger.info(f"Saving results to {args.output_dir}")
+    save_results(results, args.output_dir, args.debug)
+    logger.info(f"Saved results to {args.output_dir}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
