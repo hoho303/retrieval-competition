@@ -177,6 +177,7 @@ class Base(ABC):
         user: str | None = None,
         metadata: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        seed: int | None = None,
     ) -> dict[str, Any]:
         """
         Build the kwargs dict for ``client.chat.completions.create()``.
@@ -201,6 +202,7 @@ class Base(ABC):
             "user": user,
             "metadata": metadata,
             "extra_body": extra_body,
+            "seed": seed,
         }
         for key, value in _optional.items():
             if value is not None:
@@ -253,6 +255,7 @@ class OpenAIChat(Base):
         user: str | None = None,
         metadata: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        seed: int | None = None,
         **kwargs: Any,
     ) -> LLMResult:
         params = self._build_params(
@@ -268,6 +271,7 @@ class OpenAIChat(Base):
             user=user,
             metadata=metadata,
             extra_body=extra_body,
+            seed=seed,
         )
         logger.debug("chat request  → %s | params=%s", self._model_name, params)
 
@@ -297,6 +301,7 @@ class OpenAIChat(Base):
         user: str | None = None,
         metadata: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        seed: int | None = None,
         **kwargs: Any,
     ) -> AsyncGenerator[str]:
         params = self._build_params(
@@ -312,6 +317,7 @@ class OpenAIChat(Base):
             user=user,
             metadata=metadata,
             extra_body=extra_body,
+            seed=seed,
         )
         logger.debug("chat_streamly → %s", self._model_name)
 

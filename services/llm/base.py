@@ -19,9 +19,7 @@ class LLMTool(Component):
     def __init__(self, name: str, param: LLMToolParam):
         super().__init__(name, param)
         self.model = ChatModelFactory.create(
-            model_name=self._param.model_config["model_name"], 
-            provider=self._param.model_config["provider"],
-            default_temperature=0.0)
+            **self._param.model_config)
         self.prompt_manager = PromptManager.get_instance()
         self.system_prompt = self.prompt_manager.get_prompt(self._param.tool_prompt_config["system_prompt"])
 
@@ -34,7 +32,9 @@ class LLMTool(Component):
                     "role": "user",
                     "content": self.prompt_manager.render(self._param.tool_prompt_config["user_prompt"], **kwargs),
                 },
-            ]
+            ],
+            temperature=0,
+            seed=42
         )
 
         return response

@@ -22,6 +22,7 @@ class LegalQuery(QueryBase):
                 model_config={
                     "model_name": "gpt-5.4-nano",
                     "provider": "openai",
+                    "default_temperature": 0
                 },
                 tool_prompt_config={
                     "system_prompt": "system_rewrite_query",
