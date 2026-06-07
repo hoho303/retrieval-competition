@@ -1,7 +1,7 @@
 from typing import Any
 
 from datastore.models import DocumentPayloadFilter, Query
-from services.preprocess import Preprocess, EmbeddingPreprocess
+from services.retrieve.preprocess import Preprocess, EmbeddingPreprocess
 from schemas import LawDocumentPayloadFilter
 from services.llm.base import LLMTool, LLMToolParam
 from loguru import logger
@@ -24,20 +24,16 @@ class LegalQuery(QueryBase):
                     "provider": "openai",
                 },
                 tool_prompt_config={
-                    "system_prompt_name": "system_rewrite_query",
-                    "user_prompt_name": "user_rewrite_query",
+                    "system_prompt": "system_rewrite_query",
+                    "user_prompt": "user_rewrite_query",
                 }
             )
         )
 
     def _preprocess_query(self, query: str) -> str:
         return EmbeddingPreprocess().preprocess_query(query)
-    
-    async def _rewrite_query(self, query: str) -> str:
-        result = await self.llm_tool.invoke_async(user_input=query)
-        return result.content
 
-    async def query(
+    async def compile(
         self, 
         query: str | None = None, 
         top_k: int = 5, 
@@ -48,10 +44,24 @@ class LegalQuery(QueryBase):
         preprocessed_query = self._preprocess_query(query) if query is not None else None
         
         logger.info(f"Preprocessed query: {preprocessed_query}")
-        rewritten_query = await self._rewrite_query(preprocessed_query) if preprocessed_query is not None else None
+        rewritten_query = await self.llm_tool.invoke_async(user_input=preprocessed_query) if preprocessed_query is not None else None
         logger.info(f"Rewritten query: {rewritten_query}")
 
         return Query(query=rewritten_query, top_k=top_k, filter=filter)
+
+    async def compile_batch(
+        self,
+        queries: list[str],
+        top_k: int = 5,
+        filter: LawDocumentPayloadFilter | None = None,
+        **kwargs: Any
+    ) -> list[Query]:
+        preprocessed_queries = [self._preprocess_query(query) for query in queries]
+        batch_responses = await self.llm_tool.batch_async(
+            [{"user_input": query} for query in preprocessed_queries]
+        )
+        rewritten_queries = [response.content for response in batch_responses]
+        return [Query(query=query, top_k=top_k, filter=filter) for query in rewritten_queries]
 
     def _make_filter(
         self,

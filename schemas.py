@@ -45,7 +45,7 @@ class LawDocumentPayloadFilter(DocumentPayloadFilter):
 
 class TaskResult(BaseModel):
     query_id: str | None = Field(default=None, description="ID of the query")
-    debug_results: Any | None = Field(default=None, description="Debug results for the query")
+    detail_results: Any | None = Field(default=None, description="Detail results for visualization")
 
 class RetrievalResult(TaskResult):
     retrieved_doc_ids: list[str] = Field(default=[], description="Retrieved codes")

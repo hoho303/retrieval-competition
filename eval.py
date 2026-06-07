@@ -1,0 +1,88 @@
+from dataset import Dataset
+import argparse
+import asyncio
+from loguru import logger
+from dotenv import load_dotenv
+import time
+from services.eval import LegalEvaluator
+from services.visualize import LegalVisualizer
+
+load_dotenv()
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset_path", type=str, default="dataset/train.jsonl")
+    parser.add_argument("--output_dir", type=str, default="results")
+    parser.add_argument("--collection_name", type=str, default="full_law_document")
+    parser.add_argument("--top_k", type=int, default=5)
+    parser.add_argument("--metrics", nargs="+", default=["f1"])
+    parser.add_argument("--predictions_path", type=str, default=None)
+    parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
+    return parser.parse_args()
+
+
+def _parse_metrics(metrics: list[str]) -> list[str]:
+    list_metrics = []
+
+    for metric in metrics:
+        list_metrics.extend([
+            item.strip().lower()
+            for item in metric.split(",")
+            if item.strip()
+        ])
+
+    return list_metrics
+
+
+async def main():
+    args = parse_args()
+    metrics = _parse_metrics(args.metrics)
+    if args.top_k <= 0:
+        raise ValueError("top_k must be greater than 0")
+    if not metrics:
+        raise ValueError("metrics must not be empty")
+
+    evaluator = LegalEvaluator(metrics, args.top_k)
+    dataset = Dataset(args.dataset_path)
+
+    logger.info(f"Loading data from {args.dataset_path}")
+    data = dataset.load_data(label=True)
+
+    if args.predictions_path:
+        logger.info(f"Loading predictions from {args.predictions_path}")
+        results = evaluator.load_predictions(args.predictions_path)
+    else:
+        from services.retrieve import LegalRetriever
+        from services.datastore import LegalDataStore
+        from services.embedding_model import bge_m3_model
+        from main import retrieve_legal_docs, save_results
+
+        retriever = LegalRetriever(LegalDataStore(args.collection_name), bge_m3_model)
+
+        start_time = time.perf_counter()
+        logger.info(f"Retrieving legal docs for {len(data)} queries with top_k={args.top_k}")
+        results = await retrieve_legal_docs(retriever, data, args.top_k, args.visualize)
+        end_time = time.perf_counter()
+        logger.info(f"Retrieved {len(results)} legal docs in {end_time - start_time} seconds")
+
+        logger.info(f"Saving predictions to {args.output_dir}")
+        save_results(results, args.output_dir)
+
+    logger.info(f"Evaluating results with metrics={metrics}")
+    eval_results = evaluator.evaluate(data, results)
+    evaluator.save_results(eval_results, args.output_dir)
+
+    if args.visualize:
+        logger.info(f"Saving eval visualization to {args.output_dir}")
+        visualize_path = LegalVisualizer().save_eval(data, results, eval_results, args.output_dir)
+        logger.info(f"Saved eval visualization to {visualize_path}")
+
+    for metric, score in eval_results["metrics"].items():
+        logger.info(f"{metric}: {score:.4f}")
+
+    logger.info(f"Saved eval results to {args.output_dir}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

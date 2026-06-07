@@ -1,6 +1,7 @@
 from dataset import Dataset
 import argparse
 from services.retrieve import LegalRetriever
+from services.visualize import LegalVisualizer
 from typing import Any
 from datastore.models import Query, QueryResult
 from services.datastore import LegalDataStore
@@ -15,19 +16,19 @@ import time
 from datastore.models.date import RangeDate
 from datastore.utils import to_unix_timestamp
 from datetime import datetime, timedelta
-from services.query import LegalQuery
+from services.retrieve import LegalQuery
 import json
 
 load_dotenv()
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset_path", type=str, default="dataset/test_input.jsonl")
+    parser.add_argument("--dataset_path", type=str, default="dataset/demo-public.jsonl")
     parser.add_argument("--output_dir", type=str, default="results")
     parser.add_argument("--collection_name", type=str, default="full_law_document")
     parser.add_argument("--top_k", type=int, default=5)
     parser.add_argument("--batch_size", type=int, default=10)
-    parser.add_argument("--debug", action="store_true", default=False)
+    parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
     return parser.parse_args()
 
 def _make_filter() -> LawDocumentPayloadFilter:
@@ -35,14 +36,18 @@ def _make_filter() -> LawDocumentPayloadFilter:
         authority_level="NATIONAL",
         expired_range=RangeDate(
             start_date=to_unix_timestamp(datetime.now()),
-            end_date=to_unix_timestamp(datetime.now() + timedelta(days=356))
+            end_date=to_unix_timestamp(datetime.now() + timedelta(days=9999))
+        ),
+        effective_range=RangeDate(
+            start_date=to_unix_timestamp(datetime.now() - timedelta(days=9999)),
+            end_date=to_unix_timestamp(datetime.now())
         )
     )
 
 def _parse_retrieval_result(
     data: list[dict], 
     query_results: list[QueryResult], 
-    debug: bool = False
+    detail: bool = False
     ) -> list[RetrievalResult]:
     results = []
     for item, query_result in zip(data, query_results, strict=False):
@@ -53,16 +58,18 @@ def _parse_retrieval_result(
             legal_ground = metadata.legal_ground.code
             retrieved_doc_ids.append(legal_ground)
             scores.append(doc.score)
+        # deduplicate retrieved_doc_ids
+        retrieved_doc_ids = list(set(retrieved_doc_ids))
         results.append(RetrievalResult(
             query_id=item["id"],
             retrieved_doc_ids=retrieved_doc_ids,
             scores=scores,
-            debug_results=query_result if debug else None
+            detail_results=query_result if detail else None
         ))
     return results
         
 
-def save_results(results: list[RetrievalResult], output_dir: str, debug: bool = False):
+def save_results(results: list[RetrievalResult], output_dir: str):
     # 1. Convert the directory string to a Path object (e.g., "results")
     base_dir = Path(output_dir)
     
@@ -76,23 +83,23 @@ def save_results(results: list[RetrievalResult], output_dir: str, debug: bool = 
     with open(file_path, "w", encoding="utf-8") as f:
         for result in results:
             result_dict = result.model_dump()
-            if not debug:
-                del result_dict["debug_results"]
+            result_dict.pop("detail_results", None)
             f.write(json.dumps(result_dict, ensure_ascii=False) + "\n")
 
 async def retrieve_legal_docs(
     retriever: LegalRetriever, 
     data: list[dict], 
     top_k: int = 5,
-    debug: bool = False
+    detail: bool = False
     ) -> list[Any]:
 
     filter = _make_filter()
-    queries = [await LegalQuery().query(query=item["input"], top_k=top_k, filter=filter) for item in data]
+    raw_queries = [item["input"] for item in data]
 
+    queries = await LegalQuery().compile_batch(raw_queries, top_k=top_k, filter=filter)
     query_results = await retriever.retrieve_batch(queries)
     
-    results = _parse_retrieval_result(data, query_results, debug)
+    results = _parse_retrieval_result(data, query_results, detail)
     return results
 
 async def main():
@@ -106,13 +113,18 @@ async def main():
     
     start_time = time.perf_counter()
     logger.info(f"Retrieving legal docs for {len(data)} queries with top_k={args.top_k}")
-    results = await retrieve_legal_docs(retriever, data, args.top_k, args.debug)
+    results = await retrieve_legal_docs(retriever, data, args.top_k, args.visualize)
     end_time = time.perf_counter()
     logger.info(f"Retrieved {len(results)} legal docs in {end_time - start_time} seconds")
 
     logger.info(f"Saving results to {args.output_dir}")
-    save_results(results, args.output_dir, args.debug)
+    save_results(results, args.output_dir)
     logger.info(f"Saved results to {args.output_dir}")
+
+    if args.visualize:
+        logger.info(f"Saving visualization to {args.output_dir}")
+        visualize_path = LegalVisualizer().save_predictions(data, results, args.output_dir)
+        logger.info(f"Saved visualization to {visualize_path}")
 
 
 if __name__ == "__main__":
