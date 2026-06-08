@@ -56,13 +56,21 @@ async def main():
         from services.retrieve import LegalRetriever
         from services.datastore import LegalDataStore
         from services.embedding_model import bge_m3_model
+        from services.llm.rerank_model import LLMReranker
         from main import retrieve_legal_docs, save_results
 
         retriever = LegalRetriever(LegalDataStore(args.collection_name), bge_m3_model)
+        reranker = LLMReranker()
 
         start_time = time.perf_counter()
         logger.info(f"Retrieving legal docs for {len(data)} queries with top_k={args.top_k}")
-        results = await retrieve_legal_docs(retriever, data, args.top_k, args.visualize)
+        results = await retrieve_legal_docs(
+            retriever,
+            data,
+            args.top_k,
+            detail=args.visualize,
+            # reranker=reranker
+        )
         end_time = time.perf_counter()
         logger.info(f"Retrieved {len(results)} legal docs in {end_time - start_time} seconds")
 

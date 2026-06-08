@@ -91,12 +91,14 @@ class Base(ABC):
         api_key: str | None = None,
         default_temperature: float = 0.7,
         default_max_tokens: int = 4096,
+        default_reasoning_effort: str | None = None,
         timeout: float = 120.0,
         max_retries: int = 2,
     ) -> None:
         self._model_name = model_name
         self._default_temperature = default_temperature
         self._default_max_tokens = default_max_tokens
+        self._default_reasoning_effort = default_reasoning_effort
 
         _base_url = base_url or os.getenv("LITELLM_BASE_URL", "http://localhost:8000/v1")
         _api_key = api_key or os.getenv("LITELLM_API_KEY", "no-key")
@@ -135,6 +137,7 @@ class Base(ABC):
         user: str | None = None,
         metadata: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        reasoning_effort: str | None = None,
         **kwargs: Any,
     ) -> LLMResult:
         """Asynchronous, non-streaming chat completion."""
@@ -155,6 +158,7 @@ class Base(ABC):
         user: str | None = None,
         metadata: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        reasoning_effort: str | None = None,
         **kwargs: Any,
     ) -> AsyncIterator[str]:
         """Asynchronous streaming — yields content delta strings."""
@@ -177,6 +181,7 @@ class Base(ABC):
         user: str | None = None,
         metadata: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        reasoning_effort: str | None = None,
         seed: int | None = None,
     ) -> dict[str, Any]:
         """
@@ -202,6 +207,11 @@ class Base(ABC):
             "user": user,
             "metadata": metadata,
             "extra_body": extra_body,
+            "reasoning_effort": (
+                reasoning_effort
+                if reasoning_effort is not None
+                else self._default_reasoning_effort
+            ),
             "seed": seed,
         }
         for key, value in _optional.items():
@@ -255,6 +265,7 @@ class OpenAIChat(Base):
         user: str | None = None,
         metadata: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        reasoning_effort: str | None = None,
         seed: int | None = None,
         **kwargs: Any,
     ) -> LLMResult:
@@ -271,6 +282,7 @@ class OpenAIChat(Base):
             user=user,
             metadata=metadata,
             extra_body=extra_body,
+            reasoning_effort=reasoning_effort,
             seed=seed,
         )
         logger.debug("chat request  → %s | params=%s", self._model_name, params)
@@ -301,6 +313,7 @@ class OpenAIChat(Base):
         user: str | None = None,
         metadata: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        reasoning_effort: str | None = None,
         seed: int | None = None,
         **kwargs: Any,
     ) -> AsyncGenerator[str]:
@@ -317,6 +330,7 @@ class OpenAIChat(Base):
             user=user,
             metadata=metadata,
             extra_body=extra_body,
+            reasoning_effort=reasoning_effort,
             seed=seed,
         )
         logger.debug("chat_streamly → %s", self._model_name)
@@ -415,6 +429,7 @@ class ChatModelFactory:
         api_key: str | None = None,
         default_temperature: float = 0.7,
         default_max_tokens: int = 4096,
+        default_reasoning_effort: str | None = None,
         timeout: float = 120.0,
         max_retries: int = 2,
     ) -> Base:
@@ -457,6 +472,7 @@ class ChatModelFactory:
             api_key=api_key,
             default_temperature=default_temperature,
             default_max_tokens=default_max_tokens,
+            default_reasoning_effort=default_reasoning_effort,
             timeout=timeout,
             max_retries=max_retries,
         )
