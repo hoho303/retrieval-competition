@@ -12,9 +12,10 @@ class LLMReranker:
             name="rerank_legal_docs",
             param=LLMToolParam(
                 model_config={
-                    "model_name": "gpt-5.4-nano",
+                    "model_name": "gpt-5.4-mini",
                     "provider": "openai",
-                    "default_temperature": 0
+                    "default_temperature": 1,
+                    "default_reasoning_effort": "medium",
                 },
                 tool_prompt_config={
                     "system_prompt": "system_rerank_legal_docs",
