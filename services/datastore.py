@@ -63,10 +63,10 @@ class LegalDataStore(BgeM3QdrantDataStore):
                                         lte=filter.effective_range.end_date
                                     )
                                 ),
-                                # rest.FieldCondition(
-                                #     key="metadata.legal_ground.effective_date",
-                                #     is_null=True,
-                                # ),
+                                rest.FieldCondition(
+                                    key="metadata.legal_ground.effective_date",
+                                    is_null=True,
+                                ),
                             ]
                         )
                     )

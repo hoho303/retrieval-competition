@@ -16,6 +16,7 @@ def parse_args():
     parser.add_argument("--output_dir", type=str, default="results")
     parser.add_argument("--collection_name", type=str, default="full_law_document")
     parser.add_argument("--top_k", type=int, default=5)
+    parser.add_argument("--num_predict", type=int, default=None)
     parser.add_argument("--metrics", nargs="+", default=["f1"])
     parser.add_argument("--predictions_path", type=str, default=None)
     parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
@@ -38,12 +39,15 @@ def _parse_metrics(metrics: list[str]) -> list[str]:
 async def main():
     args = parse_args()
     metrics = _parse_metrics(args.metrics)
+    num_predict = args.num_predict if args.num_predict is not None else args.top_k
     if args.top_k <= 0:
         raise ValueError("top_k must be greater than 0")
+    if num_predict <= 0:
+        raise ValueError("num_predict must be greater than 0")
     if not metrics:
         raise ValueError("metrics must not be empty")
 
-    evaluator = LegalEvaluator(metrics, args.top_k)
+    evaluator = LegalEvaluator(metrics, num_predict)
     dataset = Dataset(args.dataset_path)
 
     logger.info(f"Loading data from {args.dataset_path}")
@@ -63,13 +67,17 @@ async def main():
         reranker = LLMReranker()
 
         start_time = time.perf_counter()
-        logger.info(f"Retrieving legal docs for {len(data)} queries with top_k={args.top_k}")
+        logger.info(
+            f"Retrieving legal docs for {len(data)} queries with "
+            f"top_k={args.top_k}, num_predict={num_predict}"
+        )
         results = await retrieve_legal_docs(
             retriever,
             data,
             args.top_k,
             detail=args.visualize,
-            # reranker=reranker
+            reranker=reranker,
+            num_predict=num_predict,
         )
         end_time = time.perf_counter()
         logger.info(f"Retrieved {len(results)} legal docs in {end_time - start_time} seconds")

@@ -23,8 +23,7 @@ class LegalQuery(QueryBase):
                 model_config={
                     "model_name": "gpt-5.4-mini",
                     "provider": "openai",
-                    "default_temperature": 1,
-                    "default_reasoning_effort": "medium",
+                    "default_temperature": 0,
                 },
                 tool_prompt_config={
                     "system_prompt": "system_rewrite_query",
@@ -97,6 +96,9 @@ class LegalQuery(QueryBase):
                 continue
 
             rewritten_queries.append(self._parse_rewritten_queries(response.content, preprocessed_query))
+        
+        # # No rewrite
+        # rewritten_queries = [[query] for query in preprocessed_queries]
 
         return [
             [Query(query=query, top_k=top_k, filter=filter) for query in query_group]

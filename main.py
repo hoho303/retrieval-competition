@@ -28,6 +28,7 @@ def parse_args():
     parser.add_argument("--output_dir", type=str, default="results")
     parser.add_argument("--collection_name", type=str, default="full_law_document")
     parser.add_argument("--top_k", type=int, default=5)
+    parser.add_argument("--num_predict", type=int, default=None)
     parser.add_argument("--batch_size", type=int, default=10)
     parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
     return parser.parse_args()
@@ -36,11 +37,9 @@ def _make_filter() -> LawDocumentPayloadFilter:
     return LawDocumentPayloadFilter(
         authority_level="NATIONAL",
         expired_range=RangeDate(
-            start_date=to_unix_timestamp(datetime.now()),
-            end_date=to_unix_timestamp(datetime.now() + timedelta(days=9999))
+            start_date=to_unix_timestamp(datetime.now())
         ),
         effective_range=RangeDate(
-            start_date=to_unix_timestamp(datetime.now() - timedelta(days=9999)),
             end_date=to_unix_timestamp(datetime.now())
         )
     )
@@ -73,19 +72,32 @@ def _parse_retrieval_result(
     return results
 
 
-def _merge_query_results(query_results: list[QueryResult], top_k: int) -> QueryResult:
+def _merge_query_results(query_results: list[QueryResult], top_k: int) -> tuple[QueryResult, dict[str, int], int]:
     docs_by_code = {}
+    votes_by_code = {}
     for query_result in query_results:
+        seen_codes = set()
         for doc in query_result.results:
             metadata = doc.payload.metadata
             legal_ground = metadata.legal_ground.code
+            if legal_ground not in seen_codes:
+                votes_by_code[legal_ground] = votes_by_code.get(legal_ground, 0) + 1
+                seen_codes.add(legal_ground)
             if legal_ground not in docs_by_code or doc.score > docs_by_code[legal_ground].score:
                 docs_by_code[legal_ground] = doc
 
-    sorted_docs = sorted(docs_by_code.values(), key=lambda doc: doc.score, reverse=True)
-    return QueryResult(
-        query="\n".join(query_result.query for query_result in query_results),
-        results=sorted_docs[:top_k]
+    sorted_docs = sorted(
+        docs_by_code.values(),
+        key=lambda doc: (votes_by_code[doc.payload.metadata.legal_ground.code], doc.score),
+        reverse=True
+    )
+    return (
+        QueryResult(
+            query="\n".join(query_result.query for query_result in query_results),
+            results=sorted_docs[:top_k]
+        ),
+        votes_by_code,
+        len(query_results),
     )
         
 
@@ -111,10 +123,12 @@ async def retrieve_legal_docs(
     data: list[dict], 
     top_k: int = 5,
     detail: bool = False,
-    reranker: LLMReranker | None = None
+    reranker: LLMReranker | None = None,
+    num_predict: int | None = None,
     ) -> list[Any]:
 
     filter = _make_filter()
+    num_predict = num_predict if num_predict is not None else top_k
     raw_queries = [item["input"] for item in data]
 
     query_groups = await LegalQuery().compile_batch(raw_queries, top_k=top_k, filter=filter)
@@ -126,20 +140,43 @@ async def retrieve_legal_docs(
     retrieve_results = await retriever.retrieve_batch(queries) if queries else []
 
     query_results = []
+    vote_counts_by_query = []
+    source_query_counts = []
     start_index = 0
     for query_group in query_groups:
         end_index = start_index + len(query_group)
-        query_results.append(_merge_query_results(retrieve_results[start_index:end_index], top_k))
+        merged_query_result, votes_by_code, source_query_count = _merge_query_results(
+            retrieve_results[start_index:end_index],
+            top_k
+        )
+        query_results.append(merged_query_result)
+        vote_counts_by_query.append(votes_by_code)
+        source_query_counts.append(source_query_count)
         start_index = end_index
 
     if reranker is not None:
-        query_results = await reranker.rerank_batch(query_results, raw_queries)
+        query_results = await reranker.rerank_batch(
+            query_results,
+            raw_queries,
+            vote_counts_by_query=vote_counts_by_query,
+            source_query_counts=source_query_counts,
+            max_results_by_query=[num_predict] * len(query_results),
+        )
+
+    for query_result in query_results:
+        query_result.results = query_result.results[:num_predict]
     
     results = _parse_retrieval_result(data, query_results, detail)
     return results
 
 async def main():
     args = parse_args()
+    num_predict = args.num_predict if args.num_predict is not None else args.top_k
+    if args.top_k <= 0:
+        raise ValueError("top_k must be greater than 0")
+    if num_predict <= 0:
+        raise ValueError("num_predict must be greater than 0")
+
     dataset = Dataset(args.dataset_path)
 
     logger.info(f"Loading data from {args.dataset_path}")
@@ -149,13 +186,17 @@ async def main():
     reranker = LLMReranker()
     
     start_time = time.perf_counter()
-    logger.info(f"Retrieving legal docs for {len(data)} queries with top_k={args.top_k}")
+    logger.info(
+        f"Retrieving legal docs for {len(data)} queries with "
+        f"top_k={args.top_k}, num_predict={num_predict}"
+    )
     results = await retrieve_legal_docs(
         retriever,
         data,
         args.top_k,
         detail=args.visualize,
-        # reranker=reranker
+        reranker=reranker,
+        num_predict=num_predict,
     )
     end_time = time.perf_counter()
     logger.info(f"Retrieved {len(results)} legal docs in {end_time - start_time} seconds")

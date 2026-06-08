@@ -7,4 +7,7 @@ Truy vấn retrieve:
 Danh sách văn bản ứng viên:
 {{documents}}
 
-Trả về JSON array các số thứ tự ứng viên theo thứ tự liên quan nhất.
+Trả về JSON array các số thứ tự ứng viên cần giữ lại theo thứ tự liên quan nhất. Bỏ qua ứng viên không liên quan.
+{% if max_results %}
+Chỉ trả về tối đa {{max_results}} ứng viên sau rerank.
+{% endif %}

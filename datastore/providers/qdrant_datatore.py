@@ -404,30 +404,17 @@ class BgeM3QdrantDataStore(QdrantDataStore):
         )
 
     def _convert_query_to_search_request(self, query: QueryWithEmbedding) -> rest.QueryRequest:
-        # # Set up prefetch for hybrid search
-        # prefetch = [
-        #     rest.Prefetch(query=query.embedding["sparse"], using="sparse", limit=query.top_k + 10),
-        #     rest.Prefetch(query=query.embedding["dense"], using="dense", limit=query.top_k + 10),
-        # ]
+        # Set up prefetch for hybrid search
+        prefetch = [
+            rest.Prefetch(query=query.embedding["sparse"], using="sparse", limit=query.top_k + 10),
+            rest.Prefetch(query=query.embedding["dense"], using="dense", limit=query.top_k + 10),
+        ]
 
-        # fusion_query = rest.FusionQuery(fusion=rest.Fusion.RRF)
+        fusion_query = rest.FusionQuery(fusion=rest.Fusion.RRF)
 
-        # return rest.QueryRequest(
-        #     prefetch=prefetch,
-        #     query=fusion_query,
-        #     filter=self._convert_to_qdrant_filter(query.filter),
-        #     limit=query.top_k,  # type: ignore
-        #     with_payload=True,
-        #     with_vector=False,
-        #     params=rest.SearchParams(
-        #         hnsw_ef=512,
-        #     ),
-        # )
-
-        # only use dense vector
         return rest.QueryRequest(
-            query=query.embedding["dense"],
-            using="dense",
+            prefetch=prefetch,
+            query=fusion_query,
             filter=self._convert_to_qdrant_filter(query.filter),
             limit=query.top_k,  # type: ignore
             with_payload=True,
@@ -436,6 +423,19 @@ class BgeM3QdrantDataStore(QdrantDataStore):
                 hnsw_ef=512,
             ),
         )
+
+        # # only use dense vector
+        # return rest.QueryRequest(
+        #     query=query.embedding["dense"],
+        #     using="dense",
+        #     filter=self._convert_to_qdrant_filter(query.filter),
+        #     limit=query.top_k,  # type: ignore
+        #     with_payload=True,
+        #     with_vector=False,
+        #     params=rest.SearchParams(
+        #         hnsw_ef=512,
+        #     ),
+        # )
 
     async def _set_up_collection(self, vector_size: int, distance: str, is_recreate_collection: bool) -> None:
         distance_obj = rest.Distance[distance.upper()]
