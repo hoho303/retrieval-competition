@@ -1,3 +1,4 @@
+import asyncio
 from abc import ABC, abstractmethod
 from datastore.datastore import DataStore
 from services.embedding_model import EmbeddingModel
@@ -27,7 +28,7 @@ class LegalRetriever(Retriever):
             return []
         return [obj.law_id for obj in objs]
 
-    async def post_process(self, query_result: QueryResult) -> list[QueryResult]:
+    async def post_process(self, query_result: QueryResult) -> QueryResult:
         # Lấy ra các law_id từ query_result
         law_ids = [doc.payload.metadata.legal_ground.law_id for doc in query_result.results]
         law_ids = list(set(law_ids))
@@ -74,4 +75,6 @@ class LegalRetriever(Retriever):
     
     async def retrieve_batch(self, queries: list[Query]) -> list[QueryResult]:
         query_results = await self.datastore.query(queries, self.embedding_model)
-        return [await self.post_process(query_result) for query_result in query_results]
+        return await asyncio.gather(
+            *(self.post_process(query_result) for query_result in query_results)
+        )
