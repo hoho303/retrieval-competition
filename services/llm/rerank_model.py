@@ -112,12 +112,12 @@ class LLMReranker:
                 continue
             selected_results.append(doc)
 
-        if len(selected_results) < len(query_result.results):
-            logger.debug(
-                f"Limited rerank candidates for query='{query_result.query}' "
-                f"from {len(query_result.results)} to {len(selected_results)} "
-                f"with max_token={self.max_token}"
-            )
+        # if len(selected_results) < len(query_result.results):
+        #     logger.debug(
+        #         f"Limited rerank candidates for query='{query_result.query}' "
+        #         f"from {len(query_result.results)} to {len(selected_results)} "
+        #         f"with max_token={self.max_token}"
+        #     )
 
         return QueryResult(query=query_result.query, results=selected_results)
 

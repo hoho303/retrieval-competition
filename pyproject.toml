@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "arrow>=1.4.0",
+    "asyncpg>=0.31.0",
     "dotenv>=0.9.9",
     "elasticsearch>=9.4.1",
     "httpx>=0.28.1",

@@ -18,6 +18,7 @@ from datastore.models.date import RangeDate
 from datastore.utils import to_unix_timestamp
 from datetime import datetime, timedelta
 from services.retrieve import LegalQuery
+from config.database import POSTGRES_DB
 import json
 
 load_dotenv()
@@ -180,6 +181,8 @@ async def main():
     if num_predict <= 0:
         raise ValueError("num_predict must be greater than 0")
 
+    POSTGRES_DB.init_db()
+
     dataset = Dataset(args.dataset_path)
 
     logger.info(f"Loading data from {args.dataset_path}")
@@ -213,6 +216,6 @@ async def main():
         visualize_path = LegalVisualizer().save_predictions(data, results, args.output_dir)
         logger.info(f"Saved visualization to {visualize_path}")
 
-
+    await POSTGRES_DB.close()
 if __name__ == "__main__":
     asyncio.run(main())

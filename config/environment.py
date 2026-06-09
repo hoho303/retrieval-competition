@@ -18,6 +18,7 @@ class AppEnvConfig:
         self.debug = TYPE_ADAPTER.validate_python(os.getenv("DEBUG", default=False))
 
         # Postgres
+        self.postgres_url = os.getenv("DATABASE_URL")
         self.postgres_ai_url = os.getenv("POSTGRES_AI_URL")
         self.postgres_old_ai_url = os.getenv("POSTGRES_OLD_AI_URL")
         self.postgres_old_htpl_url = os.getenv("POSTGRES_OLD_HTPL_URL")

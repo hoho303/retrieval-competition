@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
-from app.config.environment import ENV
+from config.environment import ENV
 
 T = TypeVar("T")
 
@@ -161,4 +161,4 @@ class RedisConnector:
 
 
 POSTGRES_DB = DatabaseConnector(config=DatabaseConfig(url=ENV.postgres_url))
-REDIS_DB = RedisConnector(config=RedisConfig(host=ENV.redis_host, port=ENV.redis_port))
+# REDIS_DB = RedisConnector(config=RedisConfig(host=ENV.redis_host, port=ENV.redis_port))

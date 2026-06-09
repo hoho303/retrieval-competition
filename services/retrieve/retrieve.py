@@ -4,6 +4,8 @@ from services.embedding_model import EmbeddingModel
 from services.datastore import LegalDataStore
 from datastore.models import Query, QueryResult
 from loguru import logger
+from repositories.law_repository import LawRepository
+from models.law_structured_document import LawStructuredDocument
 
 class Retriever(ABC):
     def __init__(self, datastore: DataStore, embedding_model: EmbeddingModel):
@@ -17,10 +19,30 @@ class Retriever(ABC):
 class LegalRetriever(Retriever):
     def __init__(self, datastore: LegalDataStore, embedding_model: EmbeddingModel):
         super().__init__(datastore, embedding_model)
+        self.law_repository = LawRepository()
 
-    def post_process(self, query_result: QueryResult) -> list[QueryResult]:
+    async def get_not_effective_law_ids(self, law_ids: list[int]) -> list[int]:
+        success, objs = await self.law_repository.get_not_effective_laws(law_ids)
+        if not success:
+            return []
+        return [obj.law_id for obj in objs]
+
+    async def post_process(self, query_result: QueryResult) -> list[QueryResult]:
+        # Lấy ra các law_id từ query_result
+        law_ids = [doc.payload.metadata.legal_ground.law_id for doc in query_result.results]
+        law_ids = list(set(law_ids))
+
+        # Lấy ra các law_structured_document không hiệu lực
+        not_effective_law_ids = await self.get_not_effective_law_ids(law_ids)
+
+        filtered_docs = []
         for doc in query_result.results:
             metadata = doc.payload.metadata
+            law_id = metadata.legal_ground.law_id
+
+            if law_id in not_effective_law_ids:
+                continue
+
             # full_code = "<law_id>_<article>_<clause>_<point>_<other>"
             full_code = metadata.legal_ground.code
 
@@ -38,16 +60,18 @@ class LegalRetriever(Retriever):
 
                 metadata.legal_ground.code = article_code
                 doc.payload.metadata = metadata
+                filtered_docs.append(doc)
             except Exception as e:
                 logger.error(f"Error processing full_code: {full_code} - {e}")
                 continue
 
+        query_result.results = filtered_docs
         return query_result
 
     async def retrieve(self, query: Query) -> QueryResult:
         query_result = await self.datastore.query([query], self.embedding_model)
-        return self.post_process(query_result[0])
+        return await self.post_process(query_result[0])
     
     async def retrieve_batch(self, queries: list[Query]) -> list[QueryResult]:
         query_results = await self.datastore.query(queries, self.embedding_model)
-        return [self.post_process(query_result) for query_result in query_results]
+        return [await self.post_process(query_result) for query_result in query_results]
