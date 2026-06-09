@@ -17,7 +17,7 @@ import time
 from datastore.models.date import RangeDate
 from datastore.utils import to_unix_timestamp
 from datetime import datetime, timedelta
-from services.retrieve import LegalQuery
+from services.retrieve import LegalQuery, HydeQuery
 from config.database import POSTGRES_DB
 import json
 
@@ -133,7 +133,7 @@ async def retrieve_legal_docs(
     num_predict = num_predict if num_predict is not None else top_k
     raw_queries = [item["input"] for item in data]
 
-    query_groups = await LegalQuery().compile_batch(raw_queries, top_k=top_k, filter=filter)
+    query_groups = await HydeQuery().compile_batch(raw_queries, top_k=top_k, filter=filter)
     queries = [
         query
         for query_group in query_groups

@@ -173,3 +173,129 @@ class LegalQuery(QueryBase):
         **kwargs: Any
     ) -> LawDocumentPayloadFilter:
         return LawDocumentPayloadFilter(**kwargs)
+
+class HyDEQuery(LegalQuery):
+    def __init__(self, retry_count: int = 2, retry_delay: float = 1.0):
+        super().__init__(retry_count, retry_delay)
+        self.llm_tool = LLMTool(
+            name="hyde",
+            param=LLMToolParam(
+                model_config={
+                    "model_name": "gpt-5.4-mini",
+                    "provider": "openai",
+                    "default_temperature": 1,
+                    "default_max_tokens": 1024,
+                    "default_reasoning_effort": "medium",
+                },
+                tool_prompt_config={
+                    "system_prompt": "system_hyde",
+                    "user_prompt": "user_hyde",
+                }
+            )
+        )
+
+    async def compile(
+        self,
+        query: str | None = None,
+        top_k: int = 5,
+        filter: LawDocumentPayloadFilter | None = None,
+        **kwargs: Any
+    ) -> list[Query]:
+
+        preprocessed_query = self._preprocess_query(query) if query is not None else None
+
+        logger.info(f"Preprocessed query: {preprocessed_query}")
+        if preprocessed_query is None:
+            hypothetical_documents = []
+        else:
+            hypothetical_documents = [preprocessed_query]
+            total_attempts = self.retry_count + 1
+            for attempt in range(1, total_attempts + 1):
+                response = await self.llm_tool.invoke_async(user_input=preprocessed_query)
+                try:
+                    hypothetical_documents = self._parse_rewritten_queries(response.content)
+                    break
+                except (json.JSONDecodeError, ValueError) as error:
+                    if attempt >= total_attempts:
+                        logger.warning(
+                            f"Failed to parse hypothetical documents for query='{preprocessed_query}' "
+                            f"after {total_attempts} attempts: {error}"
+                        )
+                        break
+
+                    logger.warning(
+                        f"Failed to parse hypothetical documents for query='{preprocessed_query}' "
+                        f"on attempt {attempt}/{total_attempts}: {error}. "
+                        f"Retrying in {self.retry_delay}s..."
+                    )
+                    await asyncio.sleep(self.retry_delay)
+        logger.info(f"Hypothetical documents: {hypothetical_documents}")
+
+        return [Query(query=document, top_k=top_k, filter=filter) for document in hypothetical_documents]
+
+    async def compile_batch(
+        self,
+        queries: list[str],
+        top_k: int = 5,
+        filter: LawDocumentPayloadFilter | None = None,
+        **kwargs: Any
+    ) -> list[list[Query]]:
+        preprocessed_queries = [self._preprocess_query(query) for query in queries]
+        hypothetical_documents = [[query] for query in preprocessed_queries]
+        batch_kwargs = [{"user_input": query} for query in preprocessed_queries]
+        pending_indices = list(range(len(batch_kwargs)))
+        total_attempts = self.retry_count + 1
+
+        for attempt in range(1, total_attempts + 1):
+            batch_responses = await self.llm_tool.batch_async(
+                [batch_kwargs[index] for index in pending_indices]
+            )
+            next_pending_indices = []
+
+            for index, response in zip(pending_indices, batch_responses, strict=False):
+                preprocessed_query = preprocessed_queries[index]
+                if isinstance(response, BaseException):
+                    if attempt >= total_attempts:
+                        logger.warning(
+                            f"Failed to generate hypothetical documents for query='{preprocessed_query}' "
+                            f"after {total_attempts} attempts: {response}"
+                        )
+                        continue
+
+                    logger.warning(
+                        f"Failed to generate hypothetical documents for query='{preprocessed_query}' "
+                        f"on attempt {attempt}/{total_attempts}: {response}. "
+                        f"Retrying in {self.retry_delay}s..."
+                    )
+                    next_pending_indices.append(index)
+                    continue
+
+                try:
+                    hypothetical_documents[index] = self._parse_rewritten_queries(response.content)
+                except (json.JSONDecodeError, ValueError) as error:
+                    if attempt >= total_attempts:
+                        logger.warning(
+                            f"Failed to parse hypothetical documents for query='{preprocessed_query}' "
+                            f"after {total_attempts} attempts: {error}"
+                        )
+                        continue
+
+                    logger.warning(
+                        f"Failed to parse hypothetical documents for query='{preprocessed_query}' "
+                        f"on attempt {attempt}/{total_attempts}: {error}. "
+                        f"Retrying in {self.retry_delay}s..."
+                    )
+                    next_pending_indices.append(index)
+
+            if not next_pending_indices:
+                break
+
+            pending_indices = next_pending_indices
+            await asyncio.sleep(self.retry_delay)
+
+        return [
+            [Query(query=document, top_k=top_k, filter=filter) for document in document_group]
+            for document_group in hypothetical_documents
+        ]
+
+HydeQuery = HyDEQuery

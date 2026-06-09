@@ -7,12 +7,10 @@ from pydantic import TypeAdapter
 
 TYPE_ADAPTER = TypeAdapter(bool)
 
-
 class AppEnvConfig:
     def __init__(self):
         # Load environment variables from the .env file in the specified base directory
-        load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env", override=True)
-
+        load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
         # Base environment
         self.environment = os.getenv("ENVIRONMENT", "local")
         self.debug = TYPE_ADAPTER.validate_python(os.getenv("DEBUG", default=False))

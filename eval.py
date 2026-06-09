@@ -6,9 +6,9 @@ from dotenv import load_dotenv
 import time
 from services.eval import LegalEvaluator
 from services.visualize import LegalVisualizer
+from config.database import POSTGRES_DB
 
 load_dotenv()
-
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -16,7 +16,7 @@ def parse_args():
     parser.add_argument("--output_dir", type=str, default="results")
     parser.add_argument("--collection_name", type=str, default="full_law_document")
     parser.add_argument("--top_k", type=int, default=5)
-    parser.add_argument("--max_token", type=int, default=15000)
+    parser.add_argument("--max_token", type=int, default=12000)
     parser.add_argument("--num_predict", type=int, default=None)
     parser.add_argument("--metrics", nargs="+", default=["f1"])
     parser.add_argument("--predictions_path", type=str, default=None)
@@ -49,6 +49,8 @@ async def main():
         raise ValueError("num_predict must be greater than 0")
     if not metrics:
         raise ValueError("metrics must not be empty")
+
+    POSTGRES_DB.init_db()
 
     evaluator = LegalEvaluator(metrics, num_predict)
     dataset = Dataset(args.dataset_path)
@@ -102,6 +104,6 @@ async def main():
 
     logger.info(f"Saved eval results to {args.output_dir}")
 
-
+    await POSTGRES_DB.close()
 if __name__ == "__main__":
     asyncio.run(main())
