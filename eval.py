@@ -16,6 +16,7 @@ def parse_args():
     parser.add_argument("--output_dir", type=str, default="results")
     parser.add_argument("--collection_name", type=str, default="full_law_document")
     parser.add_argument("--top_k", type=int, default=5)
+    parser.add_argument("--max_token", type=int, default=15000)
     parser.add_argument("--num_predict", type=int, default=None)
     parser.add_argument("--metrics", nargs="+", default=["f1"])
     parser.add_argument("--predictions_path", type=str, default=None)
@@ -42,6 +43,8 @@ async def main():
     num_predict = args.num_predict if args.num_predict is not None else args.top_k
     if args.top_k <= 0:
         raise ValueError("top_k must be greater than 0")
+    if args.max_token is not None and args.max_token <= 0:
+        raise ValueError("max_token must be greater than 0")
     if num_predict <= 0:
         raise ValueError("num_predict must be greater than 0")
     if not metrics:
@@ -64,12 +67,12 @@ async def main():
         from main import retrieve_legal_docs, save_results
 
         retriever = LegalRetriever(LegalDataStore(args.collection_name), bge_m3_model)
-        reranker = LLMReranker()
+        reranker = LLMReranker(max_token=args.max_token)
 
         start_time = time.perf_counter()
         logger.info(
             f"Retrieving legal docs for {len(data)} queries with "
-            f"top_k={args.top_k}, num_predict={num_predict}"
+            f"top_k={args.top_k}, num_predict={num_predict}, max_token={args.max_token}"
         )
         results = await retrieve_legal_docs(
             retriever,

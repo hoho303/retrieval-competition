@@ -20,9 +20,17 @@ from services.prompt import PromptManager
 
 
 class LLMToolParam(ComponentParam):
-    def __init__(self, model_config: dict, tool_prompt_config: dict):
+    def __init__(
+        self,
+        model_config: dict,
+        tool_prompt_config: dict,
+        retry_count: int = 2,
+        retry_delay: float = 1.0,
+    ):
         self.model_config = model_config
         self.tool_prompt_config = tool_prompt_config
+        self.retry_count = max(0, int(retry_count))
+        self.retry_delay = max(0.0, float(retry_delay))
         super().__init__()
 
 
@@ -73,10 +81,22 @@ class LLMTool(Component):
                     ),
                 },
             ]
-            response = await self.model.chat(
-                messages=messages,
-                **call_params
-            )
+            total_attempts = self._param.retry_count + 1
+            for attempt in range(1, total_attempts + 1):
+                try:
+                    response = await self.model.chat(
+                        messages=messages,
+                        **call_params
+                    )
+                    break
+                except Exception as e:
+                    if attempt >= total_attempts:
+                        raise
+                    logger.warning(
+                        f"LLMTool '{self.name}' failed attempt {attempt}/{total_attempts}: {e}. "
+                        f"Retrying in {self._param.retry_delay}s..."
+                    )
+                    await asyncio.sleep(self._param.retry_delay)
         except Exception as e:
             error = {
                 "type": e.__class__.__name__,

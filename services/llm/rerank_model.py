@@ -1,5 +1,7 @@
+import asyncio
 import json
 
+import tiktoken
 from datastore.models import QueryResult
 from loguru import logger
 
@@ -7,22 +9,41 @@ from services.llm.base import LLMTool, LLMToolParam
 
 
 class LLMReranker:
-    def __init__(self):
+    def __init__(
+        self,
+        retry_count: int = 2,
+        retry_delay: float = 1.0,
+        max_token: int | None = None,
+    ):
+        self.retry_count = max(0, int(retry_count))
+        self.retry_delay = max(0.0, float(retry_delay))
+        self.max_token = int(max_token) if max_token is not None else None
+        if self.max_token is not None and self.max_token <= 0:
+            raise ValueError("max_token must be greater than 0")
+        model_config = {
+            "model_name": "gpt-5.4-mini",
+            "provider": "openai",
+            "default_temperature": 1,
+            "default_reasoning_effort": "low",
+            "default_max_tokens": 1024,
+        }
+        try:
+            self.tokenizer = tiktoken.encoding_for_model(model_config["model_name"])
+        except KeyError:
+            self.tokenizer = tiktoken.get_encoding("o200k_base")
         self.llm_tool = LLMTool(
             name="rerank_legal_docs",
             param=LLMToolParam(
-                model_config={
-                    "model_name": "gpt-5.4-mini",
-                    "provider": "openai",
-                    "default_temperature": 1,
-                    "default_reasoning_effort": "medium",
-                },
+                model_config=model_config,
                 tool_prompt_config={
                     "system_prompt": "system_rerank_legal_docs",
                     "user_prompt": "user_rerank_legal_docs",
                 }
             )
         )
+
+    def _count_tokens(self, text: str) -> int:
+        return len(self.tokenizer.encode(text))
 
     def _get_document_code(self, doc) -> str | None:
         payload = doc.payload
@@ -66,6 +87,39 @@ class LLMReranker:
             formatted_documents.append("\n".join(document_lines))
 
         return "\n\n".join(formatted_documents)
+
+    def _limit_query_result_by_max_token(
+        self,
+        query_result: QueryResult,
+        vote_counts: dict[str, int] | None = None,
+        source_query_count: int | None = None,
+    ) -> QueryResult:
+        if self.max_token is None:
+            return query_result
+
+        selected_results = []
+        for doc in query_result.results:
+            candidate_result = QueryResult(
+                query=query_result.query,
+                results=[*selected_results, doc]
+            )
+            candidate_documents = self._format_documents(
+                candidate_result,
+                vote_counts,
+                source_query_count,
+            )
+            if self._count_tokens(candidate_documents) > self.max_token:
+                continue
+            selected_results.append(doc)
+
+        if len(selected_results) < len(query_result.results):
+            logger.debug(
+                f"Limited rerank candidates for query='{query_result.query}' "
+                f"from {len(query_result.results)} to {len(selected_results)} "
+                f"with max_token={self.max_token}"
+            )
+
+        return QueryResult(query=query_result.query, results=selected_results)
 
     def _parse_ranking(self, content: str, result_count: int) -> list[int]:
         content = content.strip()
@@ -111,21 +165,52 @@ class LLMReranker:
         if not query_result.results:
             return query_result
 
-        response = await self.llm_tool.invoke_async(
-            user_input=user_input or query_result.query,
-            query=query_result.query,
-            documents=self._format_documents(query_result, vote_counts, source_query_count),
-            max_results=max_results,
+        rerank_query_result = self._limit_query_result_by_max_token(
+            query_result,
+            vote_counts,
+            source_query_count,
         )
-        try:
-            indices = self._parse_ranking(response.content, len(query_result.results))
-        except (json.JSONDecodeError, ValueError) as error:
-            logger.warning(f"Failed to parse rerank response for query='{query_result.query}': {error}")
+        if not rerank_query_result.results:
             return query_result
+
+        rerank_kwargs = {
+            "user_input": user_input or rerank_query_result.query,
+            "query": rerank_query_result.query,
+            "documents": self._format_documents(
+                rerank_query_result,
+                vote_counts,
+                source_query_count,
+            ),
+            "max_results": max_results,
+        }
+        total_attempts = self.retry_count + 1
+        indices: list[int] | None = None
+        for attempt in range(1, total_attempts + 1):
+            response = await self.llm_tool.invoke_async(**rerank_kwargs)
+            try:
+                indices = self._parse_ranking(
+                    response.content,
+                    len(rerank_query_result.results),
+                )
+                break
+            except (json.JSONDecodeError, ValueError) as error:
+                if attempt >= total_attempts:
+                    logger.warning(
+                        f"Failed to parse rerank response for query='{query_result.query}' "
+                        f"after {total_attempts} attempts: {error}"
+                    )
+                    return query_result
+
+                logger.warning(
+                    f"Failed to parse rerank response for query='{query_result.query}' "
+                    f"on attempt {attempt}/{total_attempts}: {error}. "
+                    f"Retrying in {self.retry_delay}s..."
+                )
+                await asyncio.sleep(self.retry_delay)
 
         if max_results is not None:
             indices = indices[:max_results]
-        query_result.results = [query_result.results[index] for index in indices]
+        query_result.results = [rerank_query_result.results[index] for index in indices]
         return query_result
 
     async def rerank_batch(
@@ -140,37 +225,110 @@ class LLMReranker:
         vote_counts_by_query = vote_counts_by_query or [None] * len(query_results)
         source_query_counts = source_query_counts or [None] * len(query_results)
         max_results_by_query = max_results_by_query or [None] * len(query_results)
+        rerank_query_results = [
+            self._limit_query_result_by_max_token(
+                query_result,
+                vote_counts,
+                source_query_count,
+            )
+            for query_result, vote_counts, source_query_count in zip(
+                query_results,
+                vote_counts_by_query,
+                source_query_counts,
+                strict=False,
+            )
+        ]
         batch_kwargs = [
             {
                 "user_input": user_input,
-                "query": query_result.query,
-                "documents": self._format_documents(query_result, vote_counts, source_query_count),
+                "query": rerank_query_result.query,
+                "documents": self._format_documents(
+                    rerank_query_result,
+                    vote_counts,
+                    source_query_count,
+                ),
                 "max_results": max_results,
             }
-            for user_input, query_result, vote_counts, source_query_count, max_results in zip(
+            for user_input, rerank_query_result, vote_counts, source_query_count, max_results in zip(
                 user_inputs,
-                query_results,
+                rerank_query_results,
                 vote_counts_by_query,
                 source_query_counts,
                 max_results_by_query,
                 strict=False,
             )
         ]
-        responses = await self.llm_tool.batch_async(batch_kwargs)
 
-        for query_result, response, max_results in zip(query_results, responses, max_results_by_query, strict=False):
-            if isinstance(response, BaseException):
-                logger.warning(f"Failed to rerank query='{query_result.query}': {response}")
-                continue
+        pending_indices = [
+            index
+            for index, rerank_query_result in enumerate(rerank_query_results)
+            if rerank_query_result.results
+        ]
+        if not pending_indices:
+            return query_results
 
-            try:
-                indices = self._parse_ranking(response.content, len(query_result.results))
-            except (json.JSONDecodeError, ValueError) as error:
-                logger.warning(f"Failed to parse rerank response for query='{query_result.query}': {error}")
-                continue
+        ranking_by_index: dict[int, list[int]] = {}
+        total_attempts = self.retry_count + 1
 
+        for attempt in range(1, total_attempts + 1):
+            responses = await self.llm_tool.batch_async(
+                [batch_kwargs[index] for index in pending_indices]
+            )
+            next_pending_indices = []
+
+            for index, response in zip(pending_indices, responses, strict=False):
+                query_result = rerank_query_results[index]
+                if isinstance(response, BaseException):
+                    if attempt >= total_attempts:
+                        logger.warning(
+                            f"Failed to rerank query='{query_result.query}' "
+                            f"after {total_attempts} attempts: {response}"
+                        )
+                        continue
+
+                    logger.warning(
+                        f"Failed to rerank query='{query_result.query}' "
+                        f"on attempt {attempt}/{total_attempts}: {response}. "
+                        f"Retrying in {self.retry_delay}s..."
+                    )
+                    next_pending_indices.append(index)
+                    continue
+
+                try:
+                    ranking_by_index[index] = self._parse_ranking(
+                        response.content,
+                        len(rerank_query_results[index].results),
+                    )
+                except (json.JSONDecodeError, ValueError) as error:
+                    if attempt >= total_attempts:
+                        logger.warning(
+                            f"Failed to parse rerank response for query='{query_result.query}' "
+                            f"after {total_attempts} attempts: {error}"
+                        )
+                        continue
+
+                    logger.warning(
+                        f"Failed to parse rerank response for query='{query_result.query}' "
+                        f"on attempt {attempt}/{total_attempts}: {error}. "
+                        f"Retrying in {self.retry_delay}s..."
+                    )
+                    next_pending_indices.append(index)
+
+            if not next_pending_indices:
+                break
+
+            pending_indices = next_pending_indices
+            await asyncio.sleep(self.retry_delay)
+
+        for query_index, indices in ranking_by_index.items():
+            query_result = query_results[query_index]
+            rerank_query_result = rerank_query_results[query_index]
+            max_results = max_results_by_query[query_index]
             if max_results is not None:
                 indices = indices[:max_results]
-            query_result.results = [query_result.results[index] for index in indices]
+            query_result.results = [
+                rerank_query_result.results[ranking_index]
+                for ranking_index in indices
+            ]
 
         return query_results

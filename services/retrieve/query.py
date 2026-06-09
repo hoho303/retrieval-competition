@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any
 
@@ -16,14 +17,18 @@ class QueryBase:
         return Query(query=preprocessed_query, top_k=top_k, filter=filter)
 
 class LegalQuery(QueryBase):
-    def __init__(self):
+    def __init__(self, retry_count: int = 2, retry_delay: float = 1.0):
+        self.retry_count = max(0, int(retry_count))
+        self.retry_delay = max(0.0, float(retry_delay))
         self.llm_tool = LLMTool(
             name="rewrite_query",
             param=LLMToolParam(
                 model_config={
                     "model_name": "gpt-5.4-mini",
                     "provider": "openai",
-                    "default_temperature": 0,
+                    "default_temperature": 1,
+                    "default_max_tokens": 1024,
+                    "default_reasoning_effort": "medium",
                 },
                 tool_prompt_config={
                     "system_prompt": "system_rewrite_query",
@@ -35,29 +40,25 @@ class LegalQuery(QueryBase):
     def _preprocess_query(self, query: str) -> str:
         return EmbeddingPreprocess().preprocess_query(query)
 
-    def _parse_rewritten_queries(self, content: str, fallback_query: str) -> list[str]:
+    def _parse_rewritten_queries(self, content: str) -> list[str]:
         content = content.strip()
         if content.startswith("```"):
             content = content.strip("`").strip()
             if content.startswith("json"):
                 content = content[4:].strip()
 
-        try:
-            rewritten_queries = json.loads(content)
-        except json.JSONDecodeError as error:
-            logger.warning(f"Failed to parse rewritten queries: {error}")
-            return [fallback_query]
-
+        rewritten_queries = json.loads(content)
         if not isinstance(rewritten_queries, list):
-            logger.warning(f"Rewritten queries must be a list: {rewritten_queries}")
-            return [fallback_query]
+            raise ValueError(f"Rewritten queries must be a list: {rewritten_queries}")
 
         rewritten_queries = [
             query.strip()
             for query in rewritten_queries
             if isinstance(query, str) and query.strip()
         ]
-        return rewritten_queries or [fallback_query]
+        if not rewritten_queries:
+            raise ValueError("Rewritten queries must include at least one query")
+        return rewritten_queries
 
     async def compile(
         self, 
@@ -71,8 +72,30 @@ class LegalQuery(QueryBase):
         preprocessed_query = self._preprocess_query(query) if query is not None else None
         
         logger.info(f"Preprocessed query: {preprocessed_query}")
-        response = await self.llm_tool.invoke_async(user_input=preprocessed_query) if preprocessed_query is not None else None
-        rewritten_queries = self._parse_rewritten_queries(response.content, preprocessed_query) if response is not None else []
+        if preprocessed_query is None:
+            rewritten_queries = []
+        else:
+            rewritten_queries = [preprocessed_query]
+            total_attempts = self.retry_count + 1
+            for attempt in range(1, total_attempts + 1):
+                response = await self.llm_tool.invoke_async(user_input=preprocessed_query)
+                try:
+                    rewritten_queries = self._parse_rewritten_queries(response.content)
+                    break
+                except (json.JSONDecodeError, ValueError) as error:
+                    if attempt >= total_attempts:
+                        logger.warning(
+                            f"Failed to parse rewritten queries for query='{preprocessed_query}' "
+                            f"after {total_attempts} attempts: {error}"
+                        )
+                        break
+
+                    logger.warning(
+                        f"Failed to parse rewritten queries for query='{preprocessed_query}' "
+                        f"on attempt {attempt}/{total_attempts}: {error}. "
+                        f"Retrying in {self.retry_delay}s..."
+                    )
+                    await asyncio.sleep(self.retry_delay)
         logger.info(f"Rewritten queries: {rewritten_queries}")
 
         return [Query(query=query, top_k=top_k, filter=filter) for query in rewritten_queries]
@@ -85,17 +108,57 @@ class LegalQuery(QueryBase):
         **kwargs: Any
     ) -> list[list[Query]]:
         preprocessed_queries = [self._preprocess_query(query) for query in queries]
-        batch_responses = await self.llm_tool.batch_async(
-            [{"user_input": query} for query in preprocessed_queries]
-        )
-        rewritten_queries = []
-        for preprocessed_query, response in zip(preprocessed_queries, batch_responses, strict=False):
-            if isinstance(response, BaseException):
-                logger.warning(f"Failed to rewrite query='{preprocessed_query}': {response}")
-                rewritten_queries.append([preprocessed_query])
-                continue
+        rewritten_queries = [[query] for query in preprocessed_queries]
+        batch_kwargs = [{"user_input": query} for query in preprocessed_queries]
+        pending_indices = list(range(len(batch_kwargs)))
+        total_attempts = self.retry_count + 1
 
-            rewritten_queries.append(self._parse_rewritten_queries(response.content, preprocessed_query))
+        for attempt in range(1, total_attempts + 1):
+            batch_responses = await self.llm_tool.batch_async(
+                [batch_kwargs[index] for index in pending_indices]
+            )
+            next_pending_indices = []
+
+            for index, response in zip(pending_indices, batch_responses, strict=False):
+                preprocessed_query = preprocessed_queries[index]
+                if isinstance(response, BaseException):
+                    if attempt >= total_attempts:
+                        logger.warning(
+                            f"Failed to rewrite query='{preprocessed_query}' "
+                            f"after {total_attempts} attempts: {response}"
+                        )
+                        continue
+
+                    logger.warning(
+                        f"Failed to rewrite query='{preprocessed_query}' "
+                        f"on attempt {attempt}/{total_attempts}: {response}. "
+                        f"Retrying in {self.retry_delay}s..."
+                    )
+                    next_pending_indices.append(index)
+                    continue
+
+                try:
+                    rewritten_queries[index] = self._parse_rewritten_queries(response.content)
+                except (json.JSONDecodeError, ValueError) as error:
+                    if attempt >= total_attempts:
+                        logger.warning(
+                            f"Failed to parse rewritten queries for query='{preprocessed_query}' "
+                            f"after {total_attempts} attempts: {error}"
+                        )
+                        continue
+
+                    logger.warning(
+                        f"Failed to parse rewritten queries for query='{preprocessed_query}' "
+                        f"on attempt {attempt}/{total_attempts}: {error}. "
+                        f"Retrying in {self.retry_delay}s..."
+                    )
+                    next_pending_indices.append(index)
+
+            if not next_pending_indices:
+                break
+
+            pending_indices = next_pending_indices
+            await asyncio.sleep(self.retry_delay)
         
         # # No rewrite
         # rewritten_queries = [[query] for query in preprocessed_queries]
