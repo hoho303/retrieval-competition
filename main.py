@@ -3,10 +3,12 @@ import argparse
 from services.retrieve import LegalRetriever
 from services.visualize import LegalVisualizer
 from typing import Any
-from datastore.models import Query, QueryResult
+from datastore.models import DocumentWithScore, Query, QueryResult
 from services.datastore import LegalDataStore
 from services.embedding_model import bge_m3_model
 from services.llm.rerank_model import LLMReranker
+from services.model_client import BgeM3RerankerModelClient
+from services.rerank_model import BgeM3Reranker
 import asyncio
 from loguru import logger
 from schemas import RetrievalResult
@@ -31,7 +33,7 @@ def parse_args():
     parser.add_argument("--top_k", type=int, default=5)
     parser.add_argument("--max_token", type=int, default=12000)
     parser.add_argument("--num_predict", type=int, default=None)
-    parser.add_argument("--batch_size", type=int, default=10)
+    parser.add_argument("--batch_size", type=int, default=1)
     parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
     return parser.parse_args()
 
@@ -103,6 +105,16 @@ def _merge_query_results(query_results: list[QueryResult], top_k: int) -> tuple[
     )
         
 
+def _get_document_text(doc: DocumentWithScore) -> str:
+    payload = doc.payload
+    metadata = payload.metadata if payload is not None else None
+    legal_ground = metadata.legal_ground if metadata is not None else None
+    text = payload.text if payload is not None and payload.text is not None else ""
+    if not text and legal_ground is not None:
+        text = legal_ground.text or ""
+    return text
+
+
 def save_results(results: list[RetrievalResult], output_dir: str):
     # 1. Convert the directory string to a Path object (e.g., "results")
     base_dir = Path(output_dir)
@@ -125,7 +137,9 @@ async def retrieve_legal_docs(
     data: list[dict], 
     top_k: int = 5,
     detail: bool = False,
-    reranker: LLMReranker | None = None,
+    bge_reranker: BgeM3Reranker | None = None,
+    bge_rerank_batch_size: int = 16,
+    llm_reranker: LLMReranker | None = None,
     num_predict: int | None = None,
     ) -> list[Any]:
 
@@ -133,13 +147,20 @@ async def retrieve_legal_docs(
     num_predict = num_predict if num_predict is not None else top_k
     raw_queries = [item["input"] for item in data]
 
+    time_start = time.perf_counter()
     query_groups = await HydeQuery().compile_batch(raw_queries, top_k=top_k, filter=filter)
+    time_end = time.perf_counter()
+    logger.info(f"HyDE Querying {len(raw_queries)} queries in {time_end - time_start} seconds")
     queries = [
         query
         for query_group in query_groups
         for query in query_group
     ]
+
+    time_start = time.perf_counter()
     retrieve_results = await retriever.retrieve_batch(queries) if queries else []
+    time_end = time.perf_counter()
+    logger.info(f"Retrieving {len(queries)} queries in {time_end - time_start} seconds")
 
     query_results = []
     vote_counts_by_query = []
@@ -156,14 +177,60 @@ async def retrieve_legal_docs(
         source_query_counts.append(source_query_count)
         start_index = end_index
 
-    if reranker is not None:
-        query_results = await reranker.rerank_batch(
+    # BGE Rerank
+    if bge_reranker is not None:
+        logger.info(f"BGE Reranking {len(raw_queries)} queries")
+        time_start = time.perf_counter()
+        rerank_queries = []
+        rerank_query_results = []
+        documents_by_query = []
+        for raw_query, query_result in zip(raw_queries, query_results, strict=False):
+            if not query_result.results:
+                continue
+            rerank_queries.append(raw_query)
+            rerank_query_results.append(query_result)
+            documents_by_query.append([
+                _get_document_text(doc)
+                for doc in query_result.results
+            ])
+
+        if rerank_query_results:
+            bge_rerank_results = await bge_reranker.rerank_batch(
+                rerank_queries,
+                documents_by_query,
+                batch_size=bge_rerank_batch_size,
+            )
+            for query_result, bge_rerank_result in zip(
+                rerank_query_results,
+                bge_rerank_results,
+                strict=False,
+            ):
+                reranked_docs = []
+                for index, score in zip(
+                    bge_rerank_result["indices"],
+                    bge_rerank_result["scores"],
+                    strict=False,
+                ):
+                    doc = query_result.results[int(index)]
+                    doc.score = float(score)
+                    reranked_docs.append(doc)
+                query_result.results = reranked_docs
+        time_end = time.perf_counter()
+        logger.info(f"BGE Reranking {len(raw_queries)} queries in {time_end - time_start} seconds")
+
+    # LLM Rerank
+    if llm_reranker is not None:
+        logger.info(f"LLM Reranking {len(query_results)} queries")
+        time_start = time.perf_counter()
+        query_results = await llm_reranker.rerank_batch(
             query_results,
             raw_queries,
             vote_counts_by_query=vote_counts_by_query,
             source_query_counts=source_query_counts,
             max_results_by_query=[num_predict] * len(query_results),
         )
+        time_end = time.perf_counter()
+        logger.info(f"LLM Reranking {len(query_results)} queries in {time_end - time_start} seconds")
 
     for query_result in query_results:
         query_result.results = query_result.results[:num_predict]
@@ -180,6 +247,8 @@ async def main():
         raise ValueError("max_token must be greater than 0")
     if num_predict <= 0:
         raise ValueError("num_predict must be greater than 0")
+    if args.batch_size <= 0:
+        raise ValueError("batch_size must be greater than 0")
 
     POSTGRES_DB.init_db()
 
@@ -189,19 +258,23 @@ async def main():
     # {"id": "1", "input": "What is the capital of France?"}
     data = dataset.load_data()
     retriever = LegalRetriever(LegalDataStore(args.collection_name), bge_m3_model)
-    reranker = LLMReranker(max_token=args.max_token)
+    bge_reranker = BgeM3Reranker(BgeM3RerankerModelClient.get_instance())
+    llm_reranker = LLMReranker(max_token=args.max_token)
     
     start_time = time.perf_counter()
     logger.info(
         f"Retrieving legal docs for {len(data)} queries with "
-        f"top_k={args.top_k}, num_predict={num_predict}, max_token={args.max_token}"
+        f"top_k={args.top_k}, num_predict={num_predict}, "
+        f"max_token={args.max_token}, batch_size={args.batch_size}"
     )
     results = await retrieve_legal_docs(
         retriever,
         data,
         args.top_k,
         detail=args.visualize,
-        reranker=reranker,
+        # bge_reranker=bge_reranker,
+        # bge_rerank_batch_size=args.batch_size,
+        llm_reranker=llm_reranker,
         num_predict=num_predict,
     )
     end_time = time.perf_counter()

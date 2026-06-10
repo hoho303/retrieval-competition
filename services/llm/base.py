@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from loguru import logger
+from pydantic import BaseModel
 
 from core.component import Component, ComponentParam
 from core.decorator import timeout
@@ -24,11 +25,13 @@ class LLMToolParam(ComponentParam):
         self,
         model_config: dict,
         tool_prompt_config: dict,
+        response_schema: type[BaseModel] | None = None,
         retry_count: int = 2,
         retry_delay: float = 1.0,
     ):
         self.model_config = model_config
         self.tool_prompt_config = tool_prompt_config
+        self.response_schema = response_schema
         self.retry_count = max(0, int(retry_count))
         self.retry_delay = max(0.0, float(retry_delay))
         super().__init__()
@@ -67,6 +70,15 @@ class LLMTool(Component):
         call_params = {
             "seed": 42,
         }
+        if self._param.response_schema is not None:
+            call_params["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": self._param.response_schema.__name__,
+                    "strict": True,
+                    "schema": self._param.response_schema.model_json_schema(),
+                },
+            }
         response: LLMResult | None = None
         error: dict[str, str] | None = None
 

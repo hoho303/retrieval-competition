@@ -4,8 +4,15 @@ import json
 import tiktoken
 from datastore.models import QueryResult
 from loguru import logger
+from pydantic import BaseModel, ConfigDict
 
 from services.llm.base import LLMTool, LLMToolParam
+
+
+class RerankResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ranking: list[int]
 
 
 class LLMReranker:
@@ -38,7 +45,8 @@ class LLMReranker:
                 tool_prompt_config={
                     "system_prompt": "system_rerank_legal_docs",
                     "user_prompt": "user_rerank_legal_docs",
-                }
+                },
+                response_schema=RerankResponse,
             )
         )
 
@@ -130,9 +138,7 @@ class LLMReranker:
 
         ranking = json.loads(content)
         if isinstance(ranking, dict):
-            ranking = ranking.get("ranking")
-            if ranking is None:
-                raise ValueError("Rerank response must include a ranking list")
+            ranking = RerankResponse.model_validate(ranking).ranking
 
         if not isinstance(ranking, list):
             raise ValueError("Rerank response must be a list of indices")

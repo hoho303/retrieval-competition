@@ -17,15 +17,12 @@ class LawRepository:
             return False, None
 
     @POSTGRES_DB.open_session
-    async def get_not_effective_laws(self, law_ids: list[int], session: AsyncSession) -> tuple[bool, list[LawStructuredDocument] | None]:
+    async def get_not_effective_law_ids(self, law_ids: list[int], session: AsyncSession) -> tuple[bool, list[int] | None]:
         try:
             # Sử dụng where() thay vì filter() và dùng .astext cho trường JSON
-            stmt = select(LawStructuredDocument).where(
+            stmt = select(LawStructuredDocument.law_id).where(
                 LawStructuredDocument.law_id.in_(law_ids),
-                or_(
-                    LawStructuredDocument.document_metadata == None,
-                    LawStructuredDocument.document_metadata['status'].astext != "1"
-                )
+                LawStructuredDocument.document_metadata['status'].astext != "1"
             )
             objs = await session.scalars(stmt)
             objs = objs.all()

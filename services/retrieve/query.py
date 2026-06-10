@@ -7,6 +7,19 @@ from services.retrieve.preprocess import Preprocess, EmbeddingPreprocess
 from schemas import LawDocumentPayloadFilter
 from services.llm.base import LLMTool, LLMToolParam
 from loguru import logger
+from pydantic import BaseModel, ConfigDict
+
+class RewriteQueryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    queries: list[str]
+
+
+class HyDEResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    documents: list[str]
+
 
 class QueryBase:
     def _preprocess_query(self, query: str) -> str:
@@ -33,7 +46,8 @@ class LegalQuery(QueryBase):
                 tool_prompt_config={
                     "system_prompt": "system_rewrite_query",
                     "user_prompt": "user_rewrite_query",
-                }
+                },
+                response_schema=RewriteQueryResponse,
             )
         )
 
@@ -42,12 +56,25 @@ class LegalQuery(QueryBase):
 
     def _parse_rewritten_queries(self, content: str) -> list[str]:
         content = content.strip()
+        if not content:
+            raise ValueError("LLM response content is empty")
+
         if content.startswith("```"):
             content = content.strip("`").strip()
             if content.startswith("json"):
                 content = content[4:].strip()
 
         rewritten_queries = json.loads(content)
+        if isinstance(rewritten_queries, dict):
+            if "queries" in rewritten_queries:
+                rewritten_queries = RewriteQueryResponse.model_validate(rewritten_queries).queries
+            elif "documents" in rewritten_queries:
+                rewritten_queries = HyDEResponse.model_validate(rewritten_queries).documents
+            else:
+                raise ValueError(
+                    f"Rewritten queries response must include queries or documents: {rewritten_queries}"
+                )
+
         if not isinstance(rewritten_queries, list):
             raise ValueError(f"Rewritten queries must be a list: {rewritten_queries}")
 
@@ -184,13 +211,14 @@ class HyDEQuery(LegalQuery):
                     "model_name": "gpt-5.4-mini",
                     "provider": "openai",
                     "default_temperature": 1,
-                    "default_max_tokens": 1024,
-                    "default_reasoning_effort": "medium",
+                    "default_max_tokens": 4096,
+                    "default_reasoning_effort": "low",
                 },
                 tool_prompt_config={
                     "system_prompt": "system_hyde",
                     "user_prompt": "user_hyde",
-                }
+                },
+                response_schema=HyDEResponse,
             )
         )
 

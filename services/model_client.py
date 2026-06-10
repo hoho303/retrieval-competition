@@ -125,11 +125,12 @@ class BgeM3ModelClient(ModelClient):
 class BgeM3RerankerModelClient(ModelClient):
     BASE_URL = os.getenv("EMBED_URL")
     MODEL_NAME = os.getenv("BGE_RERANK_MODEL_NAME")
+    TIMEOUT = int(os.getenv("BGE_RERANK_TIMEOUT", 120))
 
     _instance = None
     _lock = Lock()
 
-    def __init__(self, base_url: str | None = BASE_URL, model_name: str | None = MODEL_NAME, timeout: int = 30):
+    def __init__(self, base_url: str | None = BASE_URL, model_name: str | None = MODEL_NAME, timeout: int = TIMEOUT):
         # 192.168.150.78  torchserve
         self.base_url = base_url
         self.timeout = timeout

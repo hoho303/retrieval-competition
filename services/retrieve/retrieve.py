@@ -6,7 +6,7 @@ from services.datastore import LegalDataStore
 from datastore.models import Query, QueryResult
 from loguru import logger
 from repositories.law_repository import LawRepository
-from models.law_structured_document import LawStructuredDocument
+import time
 
 class Retriever(ABC):
     def __init__(self, datastore: DataStore, embedding_model: EmbeddingModel):
@@ -23,10 +23,13 @@ class LegalRetriever(Retriever):
         self.law_repository = LawRepository()
 
     async def get_not_effective_law_ids(self, law_ids: list[int]) -> list[int]:
-        success, objs = await self.law_repository.get_not_effective_laws(law_ids)
+        start_time = time.perf_counter()
+        success, law_ids = await self.law_repository.get_not_effective_law_ids(law_ids)
         if not success:
             return []
-        return [obj.law_id for obj in objs]
+        end_time = time.perf_counter()
+        logger.info(f"Get not effective law ids in {end_time - start_time} seconds")
+        return law_ids
 
     async def post_process(self, query_result: QueryResult) -> QueryResult:
         # Lấy ra các law_id từ query_result

@@ -18,6 +18,7 @@ def parse_args():
     parser.add_argument("--top_k", type=int, default=5)
     parser.add_argument("--max_token", type=int, default=12000)
     parser.add_argument("--num_predict", type=int, default=None)
+    parser.add_argument("--batch_size", type=int, default=10)
     parser.add_argument("--metrics", nargs="+", default=["f1"])
     parser.add_argument("--predictions_path", type=str, default=None)
     parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
@@ -47,6 +48,8 @@ async def main():
         raise ValueError("max_token must be greater than 0")
     if num_predict <= 0:
         raise ValueError("num_predict must be greater than 0")
+    if args.batch_size <= 0:
+        raise ValueError("batch_size must be greater than 0")
     if not metrics:
         raise ValueError("metrics must not be empty")
 
@@ -66,22 +69,28 @@ async def main():
         from services.datastore import LegalDataStore
         from services.embedding_model import bge_m3_model
         from services.llm.rerank_model import LLMReranker
+        from services.model_client import BgeM3RerankerModelClient
+        from services.rerank_model import BgeM3Reranker
         from main import retrieve_legal_docs, save_results
 
         retriever = LegalRetriever(LegalDataStore(args.collection_name), bge_m3_model)
-        reranker = LLMReranker(max_token=args.max_token)
+        bge_reranker = BgeM3Reranker(BgeM3RerankerModelClient.get_instance())
+        llm_reranker = LLMReranker(max_token=args.max_token)
 
         start_time = time.perf_counter()
         logger.info(
             f"Retrieving legal docs for {len(data)} queries with "
-            f"top_k={args.top_k}, num_predict={num_predict}, max_token={args.max_token}"
+            f"top_k={args.top_k}, num_predict={num_predict}, "
+            f"max_token={args.max_token}, batch_size={args.batch_size}"
         )
         results = await retrieve_legal_docs(
             retriever,
             data,
             args.top_k,
             detail=args.visualize,
-            reranker=reranker,
+            bge_reranker=bge_reranker,
+            bge_rerank_batch_size=args.batch_size,
+            llm_reranker=llm_reranker,
             num_predict=num_predict,
         )
         end_time = time.perf_counter()
