@@ -22,6 +22,8 @@ from datetime import datetime, timedelta
 from services.retrieve import LegalQuery, HydeQuery
 from config.database import POSTGRES_DB
 import json
+from config.cfg import RESOURCES
+import csv
 
 load_dotenv()
 
@@ -36,6 +38,21 @@ def parse_args():
     parser.add_argument("--batch_size", type=int, default=1)
     parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
     return parser.parse_args()
+
+def _load_resources():
+    # load ids effective from file
+    with open("dataset/not_effective_ids.txt", "r", encoding="utf-8") as file:
+        RESOURCES["not_effective_ids"] = []
+        for line in file:
+            RESOURCES["not_effective_ids"].append(int(line.strip()))
+    logger.info(f"Loaded {len(RESOURCES['not_effective_ids'])} not effective law ids")
+
+    # load ids with type id from file
+    with open("dataset/core_law_ids.txt", "r", encoding="utf-8") as file:
+        RESOURCES["core_law_ids"] = []
+        for line in file:
+            RESOURCES["core_law_ids"].append(int(line.strip()))
+    logger.info(f"Loaded {len(RESOURCES['core_law_ids'])} core law ids")
 
 def _make_filter() -> LawDocumentPayloadFilter:
     return LawDocumentPayloadFilter(
@@ -252,6 +269,9 @@ async def main():
 
     POSTGRES_DB.init_db()
 
+    # Load other resources
+    _load_resources()
+
     dataset = Dataset(args.dataset_path)
 
     logger.info(f"Loading data from {args.dataset_path}")
@@ -290,5 +310,6 @@ async def main():
         logger.info(f"Saved visualization to {visualize_path}")
 
     await POSTGRES_DB.close()
+
 if __name__ == "__main__":
     asyncio.run(main())
