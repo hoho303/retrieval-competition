@@ -49,7 +49,7 @@ class LegalRetriever(Retriever):
 
         filtered_docs = []
         count_not_effective = 0
-        count_not_core = 0
+        # count_not_core = 0
         for doc in query_result.results:
             metadata = doc.payload.metadata
             law_id = metadata.legal_ground.law_id
