@@ -181,32 +181,17 @@ async def retrieve_legal_docs(
     time_end = time.perf_counter()
     logger.info(f"Retrieving {len(queries)} queries in {time_end - time_start} seconds")
 
-    query_results = []
-    vote_counts_by_query = []
-    source_query_counts = []
-    start_index = 0
-    for query_group in query_groups:
-        end_index = start_index + len(query_group)
-        merged_query_result, votes_by_code, source_query_count = _merge_query_results(
-            retrieve_results[start_index:end_index],
-            top_k
-        )
-        query_results.append(merged_query_result)
-        vote_counts_by_query.append(votes_by_code)
-        source_query_counts.append(source_query_count)
-        start_index = end_index
-
-    # BGE Rerank
+    # BGE Rerank: mỗi hyde_query với list documents retrieve ra của nó
     if bge_reranker is not None:
-        logger.info(f"BGE Reranking {len(raw_queries)} queries")
+        logger.info(f"BGE Reranking {len(queries)} hyde queries")
         time_start = time.perf_counter()
         rerank_queries = []
         rerank_query_results = []
         documents_by_query = []
-        for raw_query, query_result in zip(raw_queries, query_results, strict=False):
+        for hyde_query, query_result in zip(queries, retrieve_results, strict=False):
             if not query_result.results:
                 continue
-            rerank_queries.append(raw_query)
+            rerank_queries.append(hyde_query.query)
             rerank_query_results.append(query_result)
             documents_by_query.append([
                 _get_document_text(doc)
@@ -235,7 +220,22 @@ async def retrieve_legal_docs(
                     reranked_docs.append(doc)
                 query_result.results = reranked_docs
         time_end = time.perf_counter()
-        logger.info(f"BGE Reranking {len(raw_queries)} queries in {time_end - time_start} seconds")
+        logger.info(f"BGE Reranking {len(queries)} hyde queries in {time_end - time_start} seconds")
+
+    query_results = []
+    vote_counts_by_query = []
+    source_query_counts = []
+    start_index = 0
+    for query_group in query_groups:
+        end_index = start_index + len(query_group)
+        merged_query_result, votes_by_code, source_query_count = _merge_query_results(
+            retrieve_results[start_index:end_index],
+            top_k
+        )
+        query_results.append(merged_query_result)
+        vote_counts_by_query.append(votes_by_code)
+        source_query_counts.append(source_query_count)
+        start_index = end_index
 
     # LLM Rerank
     if llm_reranker is not None:
@@ -295,8 +295,8 @@ async def main():
         args.top_k,
         args.threshold,
         detail=args.visualize,
-        # bge_reranker=bge_reranker,
-        # bge_rerank_batch_size=args.batch_size,
+        bge_reranker=bge_reranker,
+        bge_rerank_batch_size=args.batch_size,
         llm_reranker=llm_reranker,
         num_predict=num_predict,
     )

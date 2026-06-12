@@ -19,12 +19,12 @@ def _load_resources():
             RESOURCES["not_effective_ids"].append(int(line.strip()))
     logger.info(f"Loaded {len(RESOURCES['not_effective_ids'])} not effective law ids")
 
-    # load ids with type id from file
-    with open("dataset/core_law_ids.txt", "r", encoding="utf-8") as file:
-        RESOURCES["core_law_ids"] = []
-        for line in file:
-            RESOURCES["core_law_ids"].append(int(line.strip()))
-    logger.info(f"Loaded {len(RESOURCES['core_law_ids'])} core law ids")
+    # # load ids with type id from file
+    # with open("dataset/core_law_ids.txt", "r", encoding="utf-8") as file:
+    #     RESOURCES["core_law_ids"] = []
+    #     for line in file:
+    #         RESOURCES["core_law_ids"].append(int(line.strip()))
+    # logger.info(f"Loaded {len(RESOURCES['core_law_ids'])} core law ids")
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -109,8 +109,8 @@ async def main():
             args.top_k,
             args.threshold,
             detail=args.visualize,
-            # bge_reranker=bge_reranker,
-            # bge_rerank_batch_size=args.batch_size,
+            bge_reranker=bge_reranker,
+            bge_rerank_batch_size=args.batch_size,
             llm_reranker=llm_reranker,
             num_predict=num_predict,
         )

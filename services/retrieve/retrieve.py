@@ -84,7 +84,6 @@ class LegalRetriever(Retriever):
                 continue
 
         query_result.results = filtered_docs
-        logger.info(f"Count not effective law ids: {count_not_effective}")
         # logger.info(f"Count not core law ids: {count_not_core}")
         return query_result
 
