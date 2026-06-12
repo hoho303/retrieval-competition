@@ -7,8 +7,24 @@ import time
 from services.eval import LegalEvaluator
 from services.visualize import LegalVisualizer
 from config.database import POSTGRES_DB
+from config.cfg import RESOURCES
 
 load_dotenv()
+
+def _load_resources():
+    # load ids effective from file
+    with open("dataset/not_effective_ids.txt", "r", encoding="utf-8") as file:
+        RESOURCES["not_effective_ids"] = []
+        for line in file:
+            RESOURCES["not_effective_ids"].append(int(line.strip()))
+    logger.info(f"Loaded {len(RESOURCES['not_effective_ids'])} not effective law ids")
+
+    # load ids with type id from file
+    with open("dataset/core_law_ids.txt", "r", encoding="utf-8") as file:
+        RESOURCES["core_law_ids"] = []
+        for line in file:
+            RESOURCES["core_law_ids"].append(int(line.strip()))
+    logger.info(f"Loaded {len(RESOURCES['core_law_ids'])} core law ids")
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -18,8 +34,8 @@ def parse_args():
     parser.add_argument("--top_k", type=int, default=5)
     parser.add_argument("--max_token", type=int, default=12000)
     parser.add_argument("--num_predict", type=int, default=None)
-    parser.add_argument("--batch_size", type=int, default=10)
-    parser.add_argument("--metrics", nargs="+", default=["f1"])
+    parser.add_argument("--batch_size", type=int, default=1)
+    parser.add_argument("--metrics", nargs="+", default=["f1, f2"])
     parser.add_argument("--predictions_path", type=str, default=None)
     parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
     return parser.parse_args()
@@ -55,6 +71,9 @@ async def main():
 
     POSTGRES_DB.init_db()
 
+    # load resources
+    _load_resources()
+
     evaluator = LegalEvaluator(metrics, num_predict)
     dataset = Dataset(args.dataset_path)
 
@@ -88,8 +107,8 @@ async def main():
             data,
             args.top_k,
             detail=args.visualize,
-            bge_reranker=bge_reranker,
-            bge_rerank_batch_size=args.batch_size,
+            # bge_reranker=bge_reranker,
+            # bge_rerank_batch_size=args.batch_size,
             llm_reranker=llm_reranker,
             num_predict=num_predict,
         )

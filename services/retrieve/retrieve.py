@@ -45,11 +45,11 @@ class LegalRetriever(Retriever):
 
         # Lấy ra các law_structured_document không hiệu lực
         not_effective_law_ids = await self.get_not_effective_law_ids_from_resources(law_ids)
-        core_law_ids = await self.get_core_law_ids_from_resources(law_ids)
+        # core_law_ids = await self.get_core_law_ids_from_resources(law_ids)
 
         filtered_docs = []
         count_not_effective = 0
-        count_not_core = 0
+        # count_not_core = 0
         for doc in query_result.results:
             metadata = doc.payload.metadata
             law_id = metadata.legal_ground.law_id
@@ -58,9 +58,9 @@ class LegalRetriever(Retriever):
                 count_not_effective += 1
                 continue
 
-            if law_id not in core_law_ids:
-                count_not_core += 1
-                continue
+            # if law_id not in core_law_ids:
+            #     count_not_core += 1
+            #     continue
 
             # full_code = "<law_id>_<article>_<clause>_<point>_<other>"
             full_code = metadata.legal_ground.code
@@ -86,7 +86,7 @@ class LegalRetriever(Retriever):
 
         query_result.results = filtered_docs
         logger.info(f"Count not effective law ids: {count_not_effective}")
-        logger.info(f"Count not core law ids: {count_not_core}")
+        # logger.info(f"Count not core law ids: {count_not_core}")
         return query_result
 
     async def retrieve(self, query: Query) -> QueryResult:
