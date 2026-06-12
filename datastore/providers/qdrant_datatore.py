@@ -417,6 +417,7 @@ class BgeM3QdrantDataStore(QdrantDataStore):
             query=fusion_query,
             filter=self._convert_to_qdrant_filter(query.filter),
             limit=query.top_k,  # type: ignore
+            score_threshold=query.threshold,
             with_payload=True,
             with_vector=False,
             params=rest.SearchParams(

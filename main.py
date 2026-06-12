@@ -33,7 +33,8 @@ def parse_args():
     parser.add_argument("--output_dir", type=str, default="results")
     parser.add_argument("--collection_name", type=str, default="full_law_document")
     parser.add_argument("--top_k", type=int, default=5)
-    parser.add_argument("--max_token", type=int, default=12000)
+    parser.add_argument("--threshold", type=float, default=None)
+    parser.add_argument("--max_token", type=int, default=14000)
     parser.add_argument("--num_predict", type=int, default=None)
     parser.add_argument("--batch_size", type=int, default=1)
     parser.add_argument("--visualize", action=argparse.BooleanOptionalAction, default=True)
@@ -47,12 +48,12 @@ def _load_resources():
             RESOURCES["not_effective_ids"].append(int(line.strip()))
     logger.info(f"Loaded {len(RESOURCES['not_effective_ids'])} not effective law ids")
 
-    # load ids with type id from file
-    with open("dataset/core_law_ids.txt", "r", encoding="utf-8") as file:
-        RESOURCES["core_law_ids"] = []
-        for line in file:
-            RESOURCES["core_law_ids"].append(int(line.strip()))
-    logger.info(f"Loaded {len(RESOURCES['core_law_ids'])} core law ids")
+    # # load ids with type id from file
+    # with open("dataset/core_law_ids.txt", "r", encoding="utf-8") as file:
+    #     RESOURCES["core_law_ids"] = []
+    #     for line in file:
+    #         RESOURCES["core_law_ids"].append(int(line.strip()))
+    # logger.info(f"Loaded {len(RESOURCES['core_law_ids'])} core law ids")
 
 def _make_filter() -> LawDocumentPayloadFilter:
     return LawDocumentPayloadFilter(
@@ -153,6 +154,7 @@ async def retrieve_legal_docs(
     retriever: LegalRetriever, 
     data: list[dict], 
     top_k: int = 5,
+    threshold: float | None = None,
     detail: bool = False,
     bge_reranker: BgeM3Reranker | None = None,
     bge_rerank_batch_size: int = 16,
@@ -165,7 +167,7 @@ async def retrieve_legal_docs(
     raw_queries = [item["input"] for item in data]
 
     time_start = time.perf_counter()
-    query_groups = await HydeQuery().compile_batch(raw_queries, top_k=top_k, filter=filter)
+    query_groups = await HydeQuery().compile_batch(raw_queries, top_k=top_k, threshold=threshold, filter=filter)
     time_end = time.perf_counter()
     logger.info(f"HyDE Querying {len(raw_queries)} queries in {time_end - time_start} seconds")
     queries = [
@@ -291,6 +293,7 @@ async def main():
         retriever,
         data,
         args.top_k,
+        args.threshold,
         detail=args.visualize,
         # bge_reranker=bge_reranker,
         # bge_rerank_batch_size=args.batch_size,

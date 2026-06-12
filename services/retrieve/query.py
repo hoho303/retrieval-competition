@@ -25,9 +25,9 @@ class QueryBase:
     def _preprocess_query(self, query: str) -> str:
         return Preprocess().preprocess_query(query)
 
-    def query(self, query: str | None = None, top_k: int = 5, filter: DocumentPayloadFilter | None = None) -> Query:
+    def query(self, query: str | None = None, top_k: int = 5, threshold: float | None = None, filter: DocumentPayloadFilter | None = None) -> Query:
         preprocessed_query = self._preprocess_query(query) if query is not None else None
-        return Query(query=preprocessed_query, top_k=top_k, filter=filter)
+        return Query(query=preprocessed_query, top_k=top_k, threshold=threshold, filter=filter)
 
 class LegalQuery(QueryBase):
     def __init__(self, retry_count: int = 2, retry_delay: float = 1.0):
@@ -91,6 +91,7 @@ class LegalQuery(QueryBase):
         self, 
         query: str | None = None, 
         top_k: int = 5, 
+        threshold: float | None = None,
         filter: LawDocumentPayloadFilter | None = None, 
         **kwargs: Any
     ) -> list[Query]:
@@ -125,12 +126,13 @@ class LegalQuery(QueryBase):
                     await asyncio.sleep(self.retry_delay)
         logger.info(f"Rewritten queries: {rewritten_queries}")
 
-        return [Query(query=query, top_k=top_k, filter=filter) for query in rewritten_queries]
+        return [Query(query=query, top_k=top_k, threshold=threshold, filter=filter) for query in rewritten_queries]
 
     async def compile_batch(
         self,
         queries: list[str],
         top_k: int = 5,
+        threshold: float | None = None,
         filter: LawDocumentPayloadFilter | None = None,
         **kwargs: Any
     ) -> list[list[Query]]:
@@ -191,7 +193,7 @@ class LegalQuery(QueryBase):
         # rewritten_queries = [[query] for query in preprocessed_queries]
 
         return [
-            [Query(query=query, top_k=top_k, filter=filter) for query in query_group]
+            [Query(query=query, top_k=top_k, threshold=threshold, filter=filter) for query in query_group]
             for query_group in rewritten_queries
         ]
 
@@ -211,7 +213,7 @@ class HyDEQuery(LegalQuery):
                     "model_name": "gpt-5.4-mini",
                     "provider": "openai",
                     "default_temperature": 1,
-                    "default_max_tokens": 4096,
+                    "default_max_tokens": 1024,
                     "default_reasoning_effort": "low",
                 },
                 tool_prompt_config={
@@ -226,6 +228,7 @@ class HyDEQuery(LegalQuery):
         self,
         query: str | None = None,
         top_k: int = 5,
+        threshold: float | None = None,
         filter: LawDocumentPayloadFilter | None = None,
         **kwargs: Any
     ) -> list[Query]:
@@ -259,12 +262,13 @@ class HyDEQuery(LegalQuery):
                     await asyncio.sleep(self.retry_delay)
         logger.info(f"Hypothetical documents: {hypothetical_documents}")
 
-        return [Query(query=document, top_k=top_k, filter=filter) for document in hypothetical_documents]
+        return [Query(query=document, top_k=top_k, threshold=threshold, filter=filter) for document in hypothetical_documents]
 
     async def compile_batch(
         self,
         queries: list[str],
         top_k: int = 5,
+        threshold: float | None = None,
         filter: LawDocumentPayloadFilter | None = None,
         **kwargs: Any
     ) -> list[list[Query]]:
@@ -322,7 +326,7 @@ class HyDEQuery(LegalQuery):
             await asyncio.sleep(self.retry_delay)
 
         return [
-            [Query(query=document, top_k=top_k, filter=filter) for document in document_group]
+            [Query(query=document, top_k=top_k, threshold=threshold, filter=filter) for document in document_group]
             for document_group in hypothetical_documents
         ]
 

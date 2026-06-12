@@ -35,8 +35,8 @@ class LegalRetriever(Retriever):
     async def get_not_effective_law_ids_from_resources(self, law_ids: list[int]) -> list[int]:
         return [law_id for law_id in law_ids if law_id in RESOURCES["not_effective_ids"]]
 
-    async def get_core_law_ids_from_resources(self, law_ids: list[int]) -> list[int]:
-        return [law_id for law_id in law_ids if law_id in RESOURCES["core_law_ids"]]
+    # async def get_core_law_ids_from_resources(self, law_ids: list[int]) -> list[int]:
+    #     return [law_id for law_id in law_ids if law_id in RESOURCES["core_law_ids"]]
 
     async def post_process(self, query_result: QueryResult) -> QueryResult:
         # Lấy ra các law_id từ query_result
@@ -45,7 +45,7 @@ class LegalRetriever(Retriever):
 
         # Lấy ra các law_structured_document không hiệu lực
         not_effective_law_ids = await self.get_not_effective_law_ids_from_resources(law_ids)
-        core_law_ids = await self.get_core_law_ids_from_resources(law_ids)
+        # core_law_ids = await self.get_core_law_ids_from_resources(law_ids)
 
         filtered_docs = []
         count_not_effective = 0
@@ -58,9 +58,9 @@ class LegalRetriever(Retriever):
                 count_not_effective += 1
                 continue
 
-            if law_id not in core_law_ids:
-                count_not_core += 1
-                continue
+            # if law_id not in core_law_ids:
+            #     count_not_core += 1
+            #     continue
 
             # full_code = "<law_id>_<article>_<clause>_<point>_<other>"
             full_code = metadata.legal_ground.code
@@ -73,9 +73,11 @@ class LegalRetriever(Retriever):
                 if len(split_codes) == 4:
                     article_code = f"{law_id}_{article}_0_0"
                 else:
-                    other = split_codes[4:]
-                    other_code = "_".join(other)
-                    article_code = f"{law_id}_{article}_0_0_{other_code}"
+                    # Không lấy phụ lục...
+                    continue
+                    # other = split_codes[4:]
+                    # other_code = "_".join(other)
+                    # article_code = f"{law_id}_{article}_0_0_{other_code}"
 
                 metadata.legal_ground.code = article_code
                 doc.payload.metadata = metadata
@@ -86,7 +88,7 @@ class LegalRetriever(Retriever):
 
         query_result.results = filtered_docs
         logger.info(f"Count not effective law ids: {count_not_effective}")
-        logger.info(f"Count not core law ids: {count_not_core}")
+        # logger.info(f"Count not core law ids: {count_not_core}")
         return query_result
 
     async def retrieve(self, query: Query) -> QueryResult:

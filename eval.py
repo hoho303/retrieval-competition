@@ -16,6 +16,7 @@ def parse_args():
     parser.add_argument("--output_dir", type=str, default="results")
     parser.add_argument("--collection_name", type=str, default="full_law_document")
     parser.add_argument("--top_k", type=int, default=5)
+    parser.add_argument("--threshold", type=float, default=None)
     parser.add_argument("--max_token", type=int, default=12000)
     parser.add_argument("--num_predict", type=int, default=None)
     parser.add_argument("--batch_size", type=int, default=10)
@@ -87,6 +88,7 @@ async def main():
             retriever,
             data,
             args.top_k,
+            args.threshold,
             detail=args.visualize,
             bge_reranker=bge_reranker,
             bge_rerank_batch_size=args.batch_size,

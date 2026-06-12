@@ -8,6 +8,7 @@ from .document import DocumentPayloadFilter, DocumentWithScore
 class Query(BaseModel):
     query: str
     filter: DocumentPayloadFilter | None = None
+    threshold: float | None = None
     top_k: int | None = 5
 
 
