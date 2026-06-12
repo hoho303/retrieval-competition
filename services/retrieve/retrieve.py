@@ -24,12 +24,9 @@ class LegalRetriever(Retriever):
         self.law_repository = LawRepository()
 
     async def get_not_effective_law_ids(self, law_ids: list[int]) -> list[int]:
-        start_time = time.perf_counter()
         success, law_ids = await self.law_repository.get_not_effective_law_ids(law_ids)
         if not success:
             return []
-        end_time = time.perf_counter()
-        logger.info(f"Get not effective law ids in {end_time - start_time} seconds")
         return law_ids
 
     async def get_not_effective_law_ids_from_resources(self, law_ids: list[int]) -> list[int]:
