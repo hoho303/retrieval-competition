@@ -1,93 +1,118 @@
 # Retrieval Competition
 
+Repository này chạy pipeline inference trong `scripts/infer.sh` và ghi kết quả ra thư mục `results` bên trong container. Khi chạy bằng script Docker, thư mục `output/` ở máy host sẽ được mount vào `/app/results`, nên file kết quả sẽ xuất hiện ở `output/`.
 
+## Yêu cầu
 
-## Getting started
+- Docker hoặc Docker Desktop.
+- Bash để chạy script, ví dụ Git Bash, WSL, Linux hoặc macOS terminal.
+- File `.env` ở thư mục gốc repo, chứa các biến môi trường cần thiết để kết nối Postgres, Qdrant và LLM service.
+- Các service phụ thuộc như Postgres, Qdrant, LiteLLM/OpenAI-compatible endpoint phải truy cập được từ bên trong container.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+Các biến môi trường quan trọng đang được code sử dụng gồm:
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
+```env
+DATABASE_URL=
+POSTGRES_OLD_AI_URL=
+POSTGRES_OLD_HTPL_URL=
+LITELLM_API_KEY=
+LITELLM_BASE_URL=
+LLM_MODEL_NAME=
+QDRANT_HOST_URL=
+QDRANT_HOST=
+QDRANT_PORT=
+QDRANT_GRPC_PORT=
+QDRANT_API_KEY=
+RESOURCES_DIR=data
 ```
-cd existing_repo
-git remote add origin https://gitlab.thuvienphapluat.vn/hoangthuan/retrieval-competition.git
-git branch -M main
-git push -uf origin main
+
+Nếu các service đang chạy trên máy host, trong `.env` nên dùng `host.docker.internal` thay cho `localhost`, ví dụ `http://host.docker.internal:6333`.
+
+## Chạy inference bằng script
+
+Từ thư mục gốc repo:
+
+```bash
+bash scripts/run_infer_container.sh
 ```
 
-## Integrate with your tools
+Script sẽ:
 
-- [ ] [Set up project integrations](https://gitlab.thuvienphapluat.vn/hoangthuan/retrieval-competition/-/settings/integrations)
+1. Build image Docker với tag mặc định `retrieval-competition:latest`.
+2. Tạo thư mục `output/` ở máy host nếu chưa có.
+3. Chạy container và mount `output/` vào `/app/results`.
+4. Chạy lệnh mặc định trong container: `bash scripts/infer.sh`.
 
-## Collaborate with your team
+Sau khi chạy xong, kết quả nằm ở:
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+```text
+output/predictions.jsonl
+```
 
-## Test and Deploy
+Nếu bật visualize trong `main.py` hoặc tham số mặc định của script inference, các file visualize cũng sẽ nằm trong `output/`.
 
-Use the built-in continuous integration in GitLab.
+## Tùy chỉnh khi chạy
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+Đổi tên image:
 
-***
+```bash
+IMAGE_NAME=my-retrieval:dev bash scripts/run_infer_container.sh
+```
 
-# Editing this README
+Đổi thư mục output ở máy host:
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+```bash
+OUTPUT_DIR=/absolute/path/to/output bash scripts/run_infer_container.sh
+```
 
-## Suggestions for a good README
+Dùng file env khác:
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+```bash
+ENV_FILE=/absolute/path/to/.env.production bash scripts/run_infer_container.sh
+```
 
-## Name
-Choose a self-explaining name for your project.
+Bỏ qua bước build nếu image đã build sẵn:
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+```bash
+BUILD=0 bash scripts/run_infer_container.sh
+```
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+Có thể kết hợp các biến:
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+```bash
+IMAGE_NAME=retrieval-competition:latest \
+OUTPUT_DIR="$(pwd)/output" \
+ENV_FILE="$(pwd)/.env" \
+bash scripts/run_infer_container.sh
+```
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+## Chạy Docker thủ công
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Nếu không dùng script:
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+```bash
+docker build -t retrieval-competition:latest .
+mkdir -p output
+docker run --rm \
+  --env-file .env \
+  --volume "$(pwd)/output:/app/results" \
+  retrieval-competition:latest
+```
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+## Lệnh inference bên trong container
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+`scripts/infer.sh` hiện đang chạy:
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+```bash
+uv run python main.py \
+    --dataset_path data/private.jsonl \
+    --output_dir results \
+    --collection_name full_law_document \
+    --top_k 40 \
+    --threshold 0.1 \
+    --max_token 12000 \
+    --num_predict 8 \
+    --batch_size 1
+```
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Nếu muốn đổi dataset, `top_k`, threshold hoặc các tham số inference khác, chỉnh trực tiếp trong `scripts/infer.sh` rồi chạy lại script Docker.
