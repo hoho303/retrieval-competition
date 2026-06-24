@@ -8,6 +8,10 @@ from schemas import LawDocumentPayloadFilter
 from services.llm.base import LLMTool, LLMToolParam
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
+from config.environment import ENV
+from dotenv import load_dotenv
+
+load_dotenv()
 
 class RewriteQueryResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -37,7 +41,7 @@ class LegalQuery(QueryBase):
             name="rewrite_query",
             param=LLMToolParam(
                 model_config={
-                    "model_name": "gpt-5.4-mini",
+                    "model_name": ENV.llm_model_name or "gpt-5.4-mini",
                     "provider": "openai",
                     "default_temperature": 1,
                     "default_max_tokens": 1024,
@@ -210,11 +214,11 @@ class HyDEQuery(LegalQuery):
             name="hyde",
             param=LLMToolParam(
                 model_config={
-                    "model_name": "gpt-5.4-mini",
+                    "model_name": ENV.llm_model_name or "gpt-5.4-mini",
                     "provider": "openai",
-                    "default_temperature": 1,
-                    "default_max_tokens": 1024,
-                    "default_reasoning_effort": "low",
+                    # "default_temperature": 1,
+                    # "default_max_tokens": 1024,
+                    # "default_reasoning_effort": "low",
                 },
                 tool_prompt_config={
                     "system_prompt": "system_hyde",

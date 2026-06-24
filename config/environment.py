@@ -24,6 +24,7 @@ class AppEnvConfig:
         # LLM
         self.litellm_key = os.getenv("LITELLM_API_KEY")
         self.litellm_base_url = os.getenv("LITELLM_BASE_URL")
+        self.llm_model_name = os.getenv("LLM_MODEL_NAME")
 
         # Qdrant
         self.qdrant_host_url = os.getenv("QDRANT_HOST_URL")
@@ -50,6 +51,7 @@ class AppEnvConfig:
             "qdrant_port",
             "qdrant_grpc_port",
             "qdrant_api_key",
+            "llm_model_name",
         ]
         for field in field_required:
             if not getattr(self, field):

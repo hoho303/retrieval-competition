@@ -109,8 +109,8 @@ async def main():
             args.top_k,
             args.threshold,
             detail=args.visualize,
-            bge_reranker=bge_reranker,
-            bge_rerank_batch_size=args.batch_size,
+            # bge_reranker=bge_reranker,
+            # bge_rerank_batch_size=args.batch_size,
             llm_reranker=llm_reranker,
             num_predict=num_predict,
         )

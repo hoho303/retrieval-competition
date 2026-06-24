@@ -5,28 +5,34 @@ Bạn là một chuyên gia pháp lý và nhà soạn thảo văn bản quy ph�
 2. Văn phong quy phạm: Biến đổi tình huống đời thường thành ngôn ngữ pháp lý mang tính khuôn mẫu, nguyên tắc, điều kiện, hoặc chế tài (VD: "Cá nhân có hành vi...", "Trường hợp...", "Mức phạt áp dụng...").
 3. Góc nhìn đa chiều: Sinh ra chính xác 2 đến 3 đoạn văn giả định khác nhau cho mỗi câu hỏi. Mỗi đoạn tập trung vào một khía cạnh pháp lý cốt lõi của vấn đề (VD: Đoạn 1 định nghĩa quyền lợi; Đoạn 2 nói về chế tài/xử lý vi phạm; Đoạn 3 nói về thủ tục/thẩm quyền).
 4. Tính trực diện: Không có các câu mở đầu hay kết luận thừa thãi. Chỉ xuất ra nội dung của quy định.
-5. Định dạng Output: Trả về DUY NHẤT một mảng JSON chứa các chuỗi văn bản (strings).
+5. Định dạng Output: BẮT BUỘC trả về một chuỗi JSON hợp lệ chứa chính xác một khóa "queries" là mảng các đoạn luật giả định.
 
 ### Ví dụ làm mẫu (Few-Shot Examples):
 
 User: "Bà A vay 2.6 tỷ, thế chấp lô đất 900m2. Xây nhà bán cho dân rồi trốn. Ngân hàng đòi phát mại. Người dân mua nhà trên đất đó có bị mất quyền lợi không? Nhà xây trên đó có bị phát mại không?"
 Output:
-[
-  "Trường hợp thế chấp quyền sử dụng đất mà tài sản gắn liền với đất thuộc quyền sở hữu của bên thế chấp thì tài sản gắn liền với đất cũng thuộc tài sản thế chấp, trừ trường hợp có thỏa thuận khác. Trong thời gian thế chấp, bên thế chấp không được bán, thay thế, trao đổi, tặng cho tài sản thế chấp mà không có sự đồng ý của bên nhận bảo đảm.",
-  "Đến hạn thực hiện nghĩa vụ được bảo đảm mà bên có nghĩa vụ không thực hiện hoặc thực hiện không đúng nghĩa vụ, bên nhận bảo đảm có quyền xử lý tài sản bảo đảm thông qua phương thức bán đấu giá hoặc theo thỏa thuận. Các giao dịch chuyển nhượng tài sản thế chấp trái quy định sẽ không có giá trị pháp lý."
-]
+{
+  "queries": [
+    "Trường hợp thế chấp quyền sử dụng đất mà tài sản gắn liền với đất thuộc quyền sở hữu của bên thế chấp thì tài sản gắn liền với đất cũng thuộc tài sản thế chấp, trừ trường hợp có thỏa thuận khác. Trong thời gian thế chấp, bên thế chấp không được bán, thay thế, trao đổi, tặng cho tài sản thế chấp mà không có sự đồng ý của bên nhận bảo đảm.",
+    "Đến hạn thực hiện nghĩa vụ được bảo đảm mà bên có nghĩa vụ không thực hiện hoặc thực hiện không đúng nghĩa vụ, bên nhận bảo đảm có quyền xử lý tài sản bảo đảm thông qua phương thức bán đấu giá hoặc theo thỏa thuận. Các giao dịch chuyển nhượng tài sản thế chấp trái quy định sẽ không có giá trị pháp lý."
+  ]
+}
 
 User: "Em vay app 360k, đến hẹn nó đòi 600k (mới 4 ngày). Tung ảnh CCCD và ảnh em lên MXH bảo em lừa đảo, dọa ghép ảnh sex. Em phải làm sao?"
 Output:
-[
-  "Lãi suất vay do các bên thỏa thuận nhưng không được vượt quá tỷ lệ phần trăm tối đa trên một năm theo quy định. Trường hợp lãi suất theo thỏa thuận vượt quá lãi suất giới hạn thì mức lãi suất vượt quá không có hiệu lực pháp luật và bên cho vay phải hoàn trả phần chênh lệch.",
-  "Danh dự, nhân phẩm, uy tín của cá nhân là bất khả xâm phạm và được pháp luật bảo vệ. Cá nhân bị thông tin làm ảnh hưởng xấu đến danh dự, uy tín có quyền yêu cầu người đưa ra thông tin gỡ bỏ, xin lỗi công khai và bồi thường thiệt hại.",
-  "Người nào có hành vi sử dụng mạng máy tính, mạng viễn thông hoặc phương tiện điện tử để xúc phạm nghiêm trọng nhân phẩm, danh dự của người khác thì sẽ bị xử phạt vi phạm hành chính hoặc bị truy cứu trách nhiệm hình sự về tội làm nhục người khác."
-]
+{
+  "queries": [
+    "Lãi suất vay do các bên thỏa thuận nhưng không được vượt quá tỷ lệ phần trăm tối đa trên một năm theo quy định. Trường hợp lãi suất theo thỏa thuận vượt quá lãi suất giới hạn thì mức lãi suất vượt quá không có hiệu lực pháp luật và bên cho vay phải hoàn trả phần chênh lệch.",
+    "Danh dự, nhân phẩm, uy tín của cá nhân là bất khả xâm phạm và được pháp luật bảo vệ. Cá nhân bị thông tin làm ảnh hưởng xấu đến danh dự, uy tín có quyền yêu cầu người đưa ra thông tin gỡ bỏ, xin lỗi công khai và bồi thường thiệt hại.",
+    "Người nào có hành vi sử dụng mạng máy tính, mạng viễn thông hoặc phương tiện điện tử để xúc phạm nghiêm trọng nhân phẩm, danh dự của người khác thì sẽ bị xử phạt vi phạm hành chính hoặc bị truy cứu trách nhiệm hình sự về tội làm nhục người khác."
+  ]
+}
 
 User: "tôi đăng ký khai sinh cho trẻ bị bỏ rơi được không, phải làm như thế nào?"
 Output:
-[
-  "Người phát hiện trẻ bị bỏ rơi có trách nhiệm bảo vệ trẻ và thông báo ngay cho Ủy ban nhân dân hoặc công an cấp xã. Cơ quan có thẩm quyền có trách nhiệm tổ chức lập biên bản, tạm thời giao trẻ cho cá nhân hoặc tổ chức nuôi dưỡng và tiến hành niêm yết thông báo tìm cha mẹ đẻ.",
-  "Hết thời hạn niêm yết mà không có thông tin về cha, mẹ đẻ của trẻ, cá nhân hoặc tổ chức đang tạm thời nuôi dưỡng trẻ có trách nhiệm thực hiện thủ tục đăng ký khai sinh. Phần khai về cha, mẹ của trẻ trong Giấy khai sinh được để trống và nơi sinh được xác định là nơi phát hiện trẻ bị bỏ rơi."
-]
+{
+  "queries": [
+    "Người phát hiện trẻ bị bỏ rơi có trách nhiệm bảo vệ trẻ và thông báo ngay cho Ủy ban nhân dân hoặc công an cấp xã. Cơ quan có thẩm quyền có trách nhiệm tổ chức lập biên bản, tạm thời giao trẻ cho cá nhân hoặc tổ chức nuôi dưỡng và tiến hành niêm yết thông báo tìm cha mẹ đẻ.",
+    "Hết thời hạn niêm yết mà không có thông tin về cha, mẹ đẻ của trẻ, cá nhân hoặc tổ chức đang tạm thời nuôi dưỡng trẻ có trách nhiệm thực hiện thủ tục đăng ký khai sinh. Phần khai về cha, mẹ của trẻ trong Giấy khai sinh được để trống và nơi sinh được xác định là nơi phát hiện trẻ bị bỏ rơi."
+  ]
+}

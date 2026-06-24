@@ -7,7 +7,10 @@ from loguru import logger
 from pydantic import BaseModel, ConfigDict
 
 from services.llm.base import LLMTool, LLMToolParam
+from config.environment import ENV
+from dotenv import load_dotenv
 
+load_dotenv()
 
 class RerankResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -28,11 +31,11 @@ class LLMReranker:
         if self.max_token is not None and self.max_token <= 0:
             raise ValueError("max_token must be greater than 0")
         model_config = {
-            "model_name": "gpt-5.4-mini",
+            "model_name": ENV.llm_model_name or "gpt-5.4-mini",
             "provider": "openai",
-            "default_temperature": 1,
-            "default_reasoning_effort": "low",
-            "default_max_tokens": 1024,
+            # "default_temperature": 1,
+            # "default_reasoning_effort": "low",
+            # "default_max_tokens": 1024,
         }
         try:
             self.tokenizer = tiktoken.encoding_for_model(model_config["model_name"])

@@ -42,7 +42,7 @@ def parse_args():
 
 def _load_resources():
     # load ids effective from file
-    with open("dataset/not_effective_ids.txt", "r", encoding="utf-8") as file:
+    with open("data/not_effective_ids.txt", "r", encoding="utf-8") as file:
         RESOURCES["not_effective_ids"] = []
         for line in file:
             RESOURCES["not_effective_ids"].append(int(line.strip()))
@@ -295,8 +295,8 @@ async def main():
         args.top_k,
         args.threshold,
         detail=args.visualize,
-        bge_reranker=bge_reranker,
-        bge_rerank_batch_size=args.batch_size,
+        # bge_reranker=bge_reranker,
+        # bge_rerank_batch_size=args.batch_size,
         llm_reranker=llm_reranker,
         num_predict=num_predict,
     )
